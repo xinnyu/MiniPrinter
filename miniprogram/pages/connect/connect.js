@@ -12,6 +12,12 @@ const {
   searchButtonText,
 } = require('../../utils/ui-state');
 
+function isBluetoothAuthDenied(error) {
+  if (!error) return false;
+  const raw = String(error.errMsg || error.message || error).toLowerCase();
+  return raw.includes('auth deny') || raw.includes('authorize') || raw.includes('permission');
+}
+
 Page({
   data: {
     deviceTypes: CHIP_TYPE_OPTIONS,
@@ -26,6 +32,7 @@ Page({
     connectionStatus: 'none',
     adapterAvailable: true,
     errorMessage: '',
+    showOpenSetting: false,
     targetDeviceName: DEVICE_NAME,
     connectingDeviceId: '',
   },
@@ -34,12 +41,18 @@ Page({
     if (this.searchTimer) {
       clearTimeout(this.searchTimer);
     }
-    this.searchTimer = setTimeout(() => this.startAutoSearch(), 500);
+    this.searchTimer = setTimeout(() => {
+      this.searchTimer = null;
+      this.startAutoSearch();
+    }, 500);
   },
 
   onLoad() {
     this.bluetooth = app.globalData.bluetooth;
+    this.prevConnectionStatus = null;
     this.unsubscribe = this.bluetooth.subscribe((snapshot) => {
+      const prevStatus = this.prevConnectionStatus;
+      this.prevConnectionStatus = snapshot.connectionStatus;
       const deviceTypeIndex = this.data.deviceTypes.indexOf(snapshot.deviceType);
       const devices = (snapshot.devices || []).map((device) => ({
         ...device,
@@ -62,6 +75,10 @@ Page({
         connectingDeviceId: snapshot.connectionStatus === 'connecting' ? this.data.connectingDeviceId : '',
       });
 
+      if (snapshot.connectionStatus === prevStatus) {
+        return;
+      }
+
       if (snapshot.connectionStatus === 'connected') {
         if (this.didRedirectToPrinter) return;
         this.didRedirectToPrinter = true;
@@ -73,11 +90,15 @@ Page({
       } else if (snapshot.connectionStatus === 'failed') {
         this.didRedirectToPrinter = false;
         wx.hideLoading();
-        wx.showToast({ title: '连接失败', icon: 'error' });
+        if (prevStatus !== null) {
+          wx.showToast({ title: '连接失败', icon: 'error' });
+        }
       } else if (snapshot.connectionStatus === 'timedOut') {
         this.didRedirectToPrinter = false;
         wx.hideLoading();
-        wx.showToast({ title: '连接超时', icon: 'error' });
+        if (prevStatus !== null) {
+          wx.showToast({ title: '连接超时', icon: 'error' });
+        }
       } else if (snapshot.connectionStatus === 'none') {
         this.didRedirectToPrinter = false;
         wx.hideLoading();
@@ -87,6 +108,14 @@ Page({
   },
 
   onShow() {
+    if (
+      this.data.connectionStatus === 'connecting' ||
+      this.data.isDiscovering ||
+      this.searchTimer ||
+      (this.data.devices && this.data.devices.length > 0)
+    ) {
+      return;
+    }
     this.scheduleSearch();
   },
 
@@ -116,6 +145,18 @@ Page({
     });
   },
 
+  openBluetoothSettings() {
+    if (typeof wx.openSetting !== 'function') return;
+    wx.openSetting({
+      success: (result) => {
+        if (result && result.authSetting && result.authSetting['scope.bluetooth']) {
+          this.setData({ errorMessage: '', showOpenSetting: false });
+          this.startSearch();
+        }
+      },
+    });
+  },
+
   async searchDevices() {
     if (searchButtonDisabled(this.data.isDiscovering, this.data.remainingSeconds)) return;
     await this.startSearch();
@@ -126,12 +167,15 @@ Page({
   },
 
   async startSearch() {
-    this.setData({ errorMessage: '' });
+    this.setData({ errorMessage: '', showOpenSetting: false });
     try {
       await this.bluetooth.search(5);
     } catch (error) {
       const errorMessage = formatBluetoothError(error);
-      this.setData({ errorMessage });
+      this.setData({
+        errorMessage,
+        showOpenSetting: isBluetoothAuthDenied(error),
+      });
       console.error(error);
     }
   },
@@ -142,6 +186,7 @@ Page({
     if (!device) return;
     this.setData({
       errorMessage: '',
+      showOpenSetting: false,
       connectingDeviceId: device.deviceId || '',
     });
     try {
@@ -150,6 +195,7 @@ Page({
       const errorMessage = formatBluetoothError(error);
       this.setData({
         errorMessage,
+        showOpenSetting: isBluetoothAuthDenied(error),
         connectingDeviceId: '',
       });
       console.error(error);

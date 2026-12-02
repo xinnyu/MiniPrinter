@@ -99,9 +99,21 @@
 }
 
 .alert-text {
+  flex: 1;
   font-size: 24rpx;
   color: #991b1b;
   line-height: 1.4;
+}
+
+.alert-action {
+  flex: 0 0 auto;
+  padding: 10rpx 18rpx;
+  border-radius: 999rpx;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 22rpx;
+  font-weight: 600;
+  line-height: 1.2;
 }
 
 .list-section {
@@ -113,6 +125,7 @@
 }
 
 .list-header {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -164,11 +177,13 @@
 }
 
 .empty-state {
-  min-height: 320rpx;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
   padding: 48rpx 36rpx;
   box-sizing: border-box;
   border-radius: 24rpx;
-  background: rgba(252, 251, 248, 0.72);
+  background: rgba(252, 251, 248, 0.78);
   border: 2rpx dashed rgba(20, 20, 19, 0.14);
   display: flex;
   flex-direction: column;
@@ -179,9 +194,9 @@
 
 .empty-radar {
   position: relative;
-  width: 96rpx;
-  height: 96rpx;
-  margin-bottom: 24rpx;
+  width: 104rpx;
+  height: 104rpx;
+  margin-bottom: 26rpx;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -194,13 +209,13 @@
 }
 
 .ring-outer {
-  width: 92rpx;
-  height: 92rpx;
+  width: 100rpx;
+  height: 100rpx;
 }
 
 .ring-inner {
-  width: 56rpx;
-  height: 56rpx;
+  width: 60rpx;
+  height: 60rpx;
 }
 
 .radar-core {
@@ -220,15 +235,16 @@
 }
 
 .empty-title {
-  font-size: 28rpx;
+  font-size: 29rpx;
   font-weight: 600;
   color: #141413;
 }
 
 .empty-hint {
-  margin-top: 10rpx;
+  margin-top: 12rpx;
+  max-width: 480rpx;
   font-size: 23rpx;
-  line-height: 1.5;
+  line-height: 1.55;
   color: #7c7a74;
 }
 
@@ -380,56 +396,13 @@
 }
 
 .chip-picker-icon {
-  position: relative;
   display: inline-block;
   flex: 0 0 auto;
-  width: 26rpx;
-  height: 26rpx;
-  color: #4d4c48;
-}
-
-.chip-picker-gear {
-  border: 4rpx solid currentColor;
-  border-radius: 50%;
-  box-sizing: border-box;
-}
-
-.gear-core {
-  position: absolute;
-  left: 6rpx;
-  top: 6rpx;
-  width: 6rpx;
-  height: 6rpx;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.gear-tooth {
-  position: absolute;
-  width: 6rpx;
-  height: 6rpx;
-  border-radius: 2rpx;
-  background: currentColor;
-}
-
-.tooth-top {
-  left: 6rpx;
-  top: -7rpx;
-}
-
-.tooth-right {
-  right: -7rpx;
-  top: 6rpx;
-}
-
-.tooth-bottom {
-  left: 6rpx;
-  bottom: -7rpx;
-}
-
-.tooth-left {
-  left: -7rpx;
-  top: 6rpx;
+  width: 32rpx;
+  height: 32rpx;
+  background-color: #4d4c48;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='6' y='6' width='12' height='12' rx='2'/%3E%3Crect x='9' y='9' width='6' height='6' rx='1'/%3E%3Cpath d='M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='6' y='6' width='12' height='12' rx='2'/%3E%3Crect x='9' y='9' width='6' height='6' rx='1'/%3E%3Cpath d='M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
 .chip-picker-text {
@@ -437,12 +410,13 @@
 }
 
 .chip-picker-chevron {
-  width: 12rpx;
-  height: 12rpx;
-  border-right: 3rpx solid #8c8a83;
-  border-bottom: 3rpx solid #8c8a83;
-  transform: rotate(45deg);
-  margin-top: -4rpx;
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 26rpx;
+  height: 26rpx;
+  background-color: #8c8a83;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
 .search-button {

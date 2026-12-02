@@ -178,6 +178,10 @@ class BluetoothPrinterService {
     await this.initAdapter();
     const discoverySeconds = Math.max(0, Number(seconds) || 0);
     const wasDiscovering = this.isDiscovering;
+    if (this.connectionStatus === 'failed' || this.connectionStatus === 'timedOut') {
+      this.connectionStatus = 'none';
+      this.lastError = '';
+    }
     this.devices = [];
     if (!wasDiscovering) {
       this.isDiscovering = true;
@@ -261,13 +265,13 @@ class BluetoothPrinterService {
       signalLevel: estimateSignalLevel(device.RSSI),
       isTarget: name === DEVICE_NAME,
     };
-    if (name === DEVICE_NAME) {
-      this.devices.unshift(next);
-    } else {
-      const insertIndex = this.devices.findIndex((item) => item.distance > distance);
-      if (insertIndex >= 0) this.devices.splice(insertIndex, 0, next);
-      else this.devices.push(next);
-    }
+    this.devices.push(next);
+    this.devices.sort((a, b) => {
+      if (a.isTarget !== b.isTarget) return a.isTarget ? -1 : 1;
+      const distA = Number.isFinite(a.distance) && a.distance >= 0 ? a.distance : Number.MAX_SAFE_INTEGER;
+      const distB = Number.isFinite(b.distance) && b.distance >= 0 ? b.distance : Number.MAX_SAFE_INTEGER;
+      return distA - distB;
+    });
     this.emit();
   }
 
@@ -409,6 +413,7 @@ class BluetoothPrinterService {
     this.disconnectTimer = setTimeout(() => {
       this.connectionStatus = 'timedOut';
       this.hasPrinterInfo = false;
+      this.info = { ...ERROR_INFO };
       this.emit();
     }, 15000);
   }
@@ -529,14 +534,20 @@ class BluetoothPrinterService {
   }
 
   async sendDensity(density) {
-    await this.writeBytes(createDensityCommand(density));
+    if (!this.isWritable()) {
+      throw createProtocolError(BLE_DISCONNECTED_CODE, 'Bluetooth is not connected');
+    }
+    await this.writeBytes(createDensityCommand(density), { startedWritable: true });
   }
 
   async sendRows(rows, options = {}) {
     const totalRows = Array.isArray(rows) ? rows.length : 0;
     const rowGapMs = getPrintRowGapMs(options, this.deviceType);
-    const jobId = ++this.printJobId;
     const startedWritable = this.isWritable();
+    if (totalRows > 0 && !startedWritable) {
+      throw createProtocolError(BLE_DISCONNECTED_CODE, 'Bluetooth is not connected');
+    }
+    const jobId = ++this.printJobId;
 
     this.isPrinting = totalRows > 0;
     this.printProgress = {
@@ -575,6 +586,9 @@ class BluetoothPrinterService {
           options.onProgress({ ...this.printProgress });
         }
         if (sentRows === totalRows || sentRows === 1 || sentRows % 16 === 0) {
+          if (this.disconnectTimer) {
+            this.resetDisconnectTimer();
+          }
           this.emit();
         }
         if (rowGapMs > 0) {

@@ -14,6 +14,7 @@
   <view wx:if="{{errorMessage}}" class="alert-banner">
     <text class="alert-led"></text>
     <text class="alert-text">{{errorMessage}}</text>
+    <button wx:if="{{showOpenSetting}}" class="alert-action" bindtap="openBluetoothSettings">去开启权限</button>
   </view>
 
   <view class="list-section">
@@ -25,18 +26,18 @@
       <text class="list-count tabular-nums">{{devices.length}} 台</text>
     </view>
 
-    <scroll-view class="device-list" scroll-y>
-      <view wx:if="{{devices.length === 0}}" class="empty-state">
-        <view class="empty-radar {{isDiscovering ? 'active' : ''}}">
-          <text class="radar-ring ring-outer"></text>
-          <text class="radar-ring ring-inner"></text>
-          <text class="radar-core"></text>
-        </view>
-        <text class="empty-title">{{isDiscovering ? '正在搜索附近打印机…' : '暂未发现蓝牙设备'}}</text>
-        <text class="empty-hint">请确认 {{targetDeviceName}} 已开机、电量充足，并保持在手机 2 米内</text>
+    <view wx:if="{{devices.length === 0}}" class="empty-state">
+      <view class="empty-radar {{isDiscovering ? 'active' : ''}}">
+        <text class="radar-ring ring-outer"></text>
+        <text class="radar-ring ring-inner"></text>
+        <text class="radar-core"></text>
       </view>
+      <text class="empty-title">{{isDiscovering ? '正在搜索附近打印机…' : '暂未发现蓝牙设备'}}</text>
+      <text class="empty-hint">请确认 {{targetDeviceName}} 已开机、电量充足，并保持在手机 2 米内</text>
+    </view>
 
-      <view wx:else class="device-list-inner">
+    <scroll-view wx:else class="device-list" scroll-y>
+      <view class="device-list-inner">
         <button
           wx:for="{{devices}}"
           wx:key="deviceId"
@@ -68,13 +69,7 @@
 
   <view class="footer">
     <button class="chip-picker" bindtap="showDeviceTypeMenu">
-      <text class="chip-picker-icon chip-picker-gear">
-        <text class="gear-core"></text>
-        <text class="gear-tooth tooth-top"></text>
-        <text class="gear-tooth tooth-right"></text>
-        <text class="gear-tooth tooth-bottom"></text>
-        <text class="gear-tooth tooth-left"></text>
-      </text>
+      <text class="chip-picker-icon"></text>
       <text class="chip-picker-text">芯片类型: {{deviceType}}</text>
       <text class="chip-picker-chevron"></text>
     </button>

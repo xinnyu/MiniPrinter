@@ -48,7 +48,7 @@ Page({
   onLoad() {
     this.bluetooth = app.globalData.bluetooth;
     this.unsubscribe = this.bluetooth.subscribe((snapshot) => {
-      const info = snapshot.connectionStatus === 'failed' ? ERROR_INFO : snapshot.info;
+      const info = snapshot.connectionStatus === 'connected' ? snapshot.info : ERROR_INFO;
       this.setData({
         info,
         statusItems: printerStatusItems(info),
@@ -82,30 +82,28 @@ Page({
     if (this.bluetooth && typeof this.bluetooth.cancelPrint === 'function' && this.data.isPrinting) {
       this.bluetooth.cancelPrint();
     }
-    if (this.imageActionTimer) {
-      clearTimeout(this.imageActionTimer);
-      this.imageActionTimer = null;
-    }
     if (this.unsubscribe) this.unsubscribe();
   },
 
+  isBleReady() {
+    if (this.data.bleConnectionStatus !== 'connected') return false;
+    if (this.bluetooth && typeof this.bluetooth.isWritable === 'function' && !this.bluetooth.isWritable()) {
+      return false;
+    }
+    return true;
+  },
+
   showImageActions() {
-    clearTimeout(this.imageActionTimer);
-    const timer = setTimeout(() => {
-      if (this.imageActionTimer === timer) {
-        this.imageActionTimer = null;
-      }
-      wx.showActionSheet({
-        alertText: '选择图片来源',
-        itemList: ['拍照', '从相册选择', '开始空白图片'],
-        success: (result) => {
-          if (result.tapIndex === 0) this.chooseImage(['camera']);
-          if (result.tapIndex === 1) this.chooseImage(['album']);
-          if (result.tapIndex === 2) this.createBlankImage();
-        },
-      });
-    }, 300);
-    this.imageActionTimer = timer;
+    if (this.data.isPrinting) return;
+    wx.showActionSheet({
+      alertText: '选择图片来源',
+      itemList: ['拍照', '从相册选择', '开始空白图片'],
+      success: (result) => {
+        if (result.tapIndex === 0) this.chooseImage(['camera']);
+        if (result.tapIndex === 1) this.chooseImage(['album']);
+        if (result.tapIndex === 2) this.createBlankImage();
+      },
+    });
   },
 
   chooseImage(sourceType) {
@@ -129,6 +127,7 @@ Page({
           rows: [],
           imageScale: 1,
           editorDraft: null,
+          previewDimensionsText: '',
         });
       },
     });
@@ -148,12 +147,13 @@ Page({
       rows: [],
       imageScale: 1,
       editorDraft: null,
+      previewDimensionsText: '',
     });
     wx.navigateTo({ url: '/pages/editor/editor?blank=1' });
   },
 
   openEditor() {
-    if (!this.data.originalImagePath) return;
+    if (!this.data.originalImagePath || this.data.isPrinting) return;
     wx.navigateTo({ url: `/pages/editor/editor?src=${encodeURIComponent(this.data.originalImagePath)}` });
   },
 
@@ -218,15 +218,16 @@ Page({
     });
   },
 
-  async changeDensity(event) {
-    const densityIndex = Number(event.detail.value);
-    const density = this.data.densities[densityIndex];
-    this.setData({ densityIndex, printDensity: density });
-    if (this.data.bleConnectionStatus !== 'connected') {
+  async applyDensity(densityIndex) {
+    if (densityIndex < 0 || densityIndex >= this.data.densities.length) return;
+    if (!this.isBleReady()) {
       wx.showToast({ title: '请先连接设备', icon: 'none' });
+      return;
     }
+    const density = this.data.densities[densityIndex];
     try {
       await this.bluetooth.sendDensity(density);
+      this.setData({ densityIndex, printDensity: density });
       wx.showToast({ title: `设置打印密度成功：${density}`, icon: 'none' });
     } catch (error) {
       wx.showToast({ title: '请先连接设备', icon: 'none' });
@@ -234,23 +235,15 @@ Page({
     }
   },
 
+  async changeDensity(event) {
+    await this.applyDensity(Number(event.detail.value));
+  },
+
   showDensityMenu() {
     wx.showActionSheet({
       itemList: this.data.densities,
       success: (result) => {
-        const densityIndex = result.tapIndex;
-        if (densityIndex < 0 || densityIndex >= this.data.densities.length) return;
-        const density = this.data.densities[densityIndex];
-        this.setData({ densityIndex, printDensity: density });
-        if (this.data.bleConnectionStatus !== 'connected') {
-          wx.showToast({ title: '请先连接设备', icon: 'none' });
-        }
-        this.bluetooth.sendDensity(density).then(() => {
-          wx.showToast({ title: `设置打印密度成功：${density}`, icon: 'none' });
-        }).catch((error) => {
-          wx.showToast({ title: '请先连接设备', icon: 'none' });
-          console.error(error);
-        });
+        this.applyDensity(result.tapIndex);
       },
     });
   },
@@ -317,23 +310,27 @@ Page({
 
   async handlePrint() {
     if (this.data.isPrinting) return;
-    if (this.data.bleConnectionStatus !== 'connected') {
-      wx.showToast({ title: '请先连接设备', icon: 'none' });
-    }
     if (!this.data.originalImagePath) {
       wx.showToast({ title: '请选择或拍摄一张图片再开始打印', icon: 'none' });
       return;
     }
+    if (!this.isBleReady() || this.data.info.connectionStatus === 'error') {
+      wx.showToast({ title: '未连接设备！', icon: 'none' });
+      return;
+    }
+    if (this.data.info.paperStatus === 'error') {
+      wx.showToast({ title: '缺纸中，请换纸后再打印', icon: 'none' });
+      return;
+    }
 
     this.setData({ isPrinting: true });
-    let loadingShown = false;
     try {
       if (!this.data.isPreview || !this.data.rows.length) {
         const ok = await this.renderPreview();
         if (!ok || !this.data.rows.length) return;
       }
 
-      if (this.data.info.connectionStatus === 'error') {
+      if (!this.isBleReady() || this.data.info.connectionStatus === 'error') {
         wx.showToast({ title: '未连接设备！', icon: 'none' });
         return;
       }
@@ -342,15 +339,22 @@ Page({
         return;
       }
 
-      wx.showLoading({ title: '下发中' });
-      loadingShown = true;
       const payload = buildPrintPayload(this.data.rows);
+      let lastReportedPercent = -1;
       await this.bluetooth.sendPrintPayload(payload, {
         retryOnBusy: true,
         onProgress: (progress) => {
-          this.setData({ printProgress: progress });
+          if (
+            progress.percent !== lastReportedPercent ||
+            progress.sentRows === 1 ||
+            progress.sentRows === progress.totalRows
+          ) {
+            lastReportedPercent = progress.percent;
+            this.setData({ printProgress: progress });
+          }
         },
       });
+      wx.showToast({ title: '已发送到打印机', icon: 'success' });
     } catch (error) {
       if (error && error.code === PRINT_CANCELLED_CODE) {
         wx.showToast({ title: '已取消打印', icon: 'none' });
@@ -365,7 +369,6 @@ Page({
         isPrinting: false,
         printProgress: IDLE_PRINT_PROGRESS,
       });
-      if (loadingShown) wx.hideLoading();
     }
   },
 });
