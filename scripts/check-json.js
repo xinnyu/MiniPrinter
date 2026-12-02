@@ -2,8 +2,6 @@ const fs = require('fs');
 const path = require('path');
 
 const JSON_FILES = [
-  'app.json',
-  'sitemap.json',
   'project.config.json',
   'package.json',
   'miniprogram/app.json',

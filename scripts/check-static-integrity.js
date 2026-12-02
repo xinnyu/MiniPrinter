@@ -235,9 +235,6 @@ function checkStaticIntegrity(options = {}) {
   }
 
   const wxssFiles = collectFiles(miniprogramDir, (file) => file.endsWith('.wxss'));
-  if (fs.existsSync(path.join(rootDir, 'app.wxss'))) {
-    wxssFiles.push(path.join(rootDir, 'app.wxss'));
-  }
   for (const wxssFile of wxssFiles) {
     validateWxss(wxssFile, fs.readFileSync(wxssFile, 'utf8'), rootDir);
   }

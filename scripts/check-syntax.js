@@ -8,9 +8,7 @@ const CHECK_DIRS = [
   'tests',
 ];
 
-const ROOT_JS_FILES = [
-  'app.js',
-];
+const ROOT_JS_FILES = [];
 
 function collectJsFiles(dirPath, files = []) {
   for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {

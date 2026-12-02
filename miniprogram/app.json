@@ -10,13 +10,5 @@
     "navigationBarTextStyle": "black",
     "backgroundColor": "#f2f1ed"
   },
-  "permission": {
-    "scope.bluetooth": {
-      "desc": "搜索和连接MINI打印机蓝牙"
-    },
-    "scope.camera": {
-      "desc": "拍摄照片用于打印"
-    }
-  },
   "sitemapLocation": "sitemap.json"
 }

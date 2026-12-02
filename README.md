@@ -4,7 +4,7 @@
 
 ## 微信小程序版
 
-小程序源码位于 `miniprogram/`，仓库根目录配置了 `project.config.json`（`"miniprogramRoot": "miniprogram/"`）及兼容入口，可直接使用微信开发者工具「导入项目」打开仓库根目录。
+小程序源码统一收口在 `miniprogram/`，仓库根目录通过 `project.config.json`（`"miniprogramRoot": "miniprogram/"`）指向该目录，可直接使用微信开发者工具「导入项目」打开仓库根目录。
 
 本地自动化测试与静态完整性校验：
 

@@ -2,10 +2,6 @@ const fs = require('fs');
 const path = require('path');
 
 const REQUIRED_FILES = [
-  'app.js',
-  'app.json',
-  'app.wxss',
-  'sitemap.json',
   'project.config.json',
   'package.json',
   'miniprogram/app.js',
@@ -35,16 +31,21 @@ const REQUIRED_FILES = [
   'miniprogram/assets/images/printer.png',
 ];
 
-const REQUIRED_SYMLINKS = [
-  ['assets', 'miniprogram/assets'],
-  ['pages', 'miniprogram/pages'],
-  ['services', 'miniprogram/services'],
-  ['utils', 'miniprogram/utils'],
+const FORBIDDEN_ROOT_DUPLICATES = [
+  'app.js',
+  'app.json',
+  'app.wxss',
+  'sitemap.json',
+  'assets',
+  'pages',
+  'services',
+  'utils',
 ];
 
 function checkStructure(options = {}) {
   const rootDir = options.rootDir || process.cwd();
   const missing = [];
+  const forbidden = [];
 
   for (const file of REQUIRED_FILES) {
     if (!fs.existsSync(path.join(rootDir, file))) {
@@ -59,33 +60,31 @@ function checkStructure(options = {}) {
     }
   }
 
-  for (const [link, target] of REQUIRED_SYMLINKS) {
-    const linkPath = path.join(rootDir, link);
-    let stat;
+  for (const entry of FORBIDDEN_ROOT_DUPLICATES) {
+    const entryPath = path.join(rootDir, entry);
     try {
-      stat = fs.lstatSync(linkPath);
+      fs.lstatSync(entryPath);
+      forbidden.push(entry);
     } catch (error) {
-      missing.push(link);
-      continue;
-    }
-    if (!stat.isSymbolicLink() || fs.readlinkSync(linkPath) !== target) {
-      missing.push(`${link} -> ${target}`);
+      // Expected not to exist
     }
   }
 
   if (missing.length) {
     throw new Error(`Mini Program structure is incomplete:\n${missing.map((item) => `- ${item}`).join('\n')}`);
   }
+  if (forbidden.length) {
+    throw new Error(`Redundant root entry files/symlinks should be removed (use miniprogram/ only):\n${forbidden.map((item) => `- ${item}`).join('\n')}`);
+  }
 
   return {
     files: REQUIRED_FILES.length + 18,
-    symlinks: REQUIRED_SYMLINKS.length,
   };
 }
 
 function main() {
   const result = checkStructure();
-  console.log(`Mini Program structure OK: ${result.files} files, ${result.symlinks} symlinks`);
+  console.log(`Mini Program structure OK: ${result.files} files (single miniprogram/ root)`);
 }
 
 if (require.main === module) {
@@ -99,6 +98,6 @@ if (require.main === module) {
 
 module.exports = {
   REQUIRED_FILES,
-  REQUIRED_SYMLINKS,
+  FORBIDDEN_ROOT_DUPLICATES,
   checkStructure,
 };
