@@ -709,6 +709,7 @@ Page({
   },
 
   showFontPanel() {
+    this.fontPanelMode = 'create';
     this.setData({
       showFontPanel: true,
       showTopTools: false,
@@ -720,7 +721,22 @@ Page({
     });
   },
 
+  openSelectedTextFontPanel() {
+    if (!this.hasSelectedTextLayer()) {
+      this.showFontPanel();
+      return;
+    }
+    this.fontPanelMode = 'edit';
+    this.syncTextControlsFromSelected();
+    this.setData({
+      showFontPanel: true,
+      showTopTools: false,
+      showBottomTools: false,
+    });
+  },
+
   hideFontPanel() {
+    this.fontPanelMode = 'create';
     this.setData({ showFontPanel: false, showTopTools: true, showBottomTools: true });
   },
 
@@ -786,12 +802,20 @@ Page({
 
   async selectTextFont(event) {
     const fontFamily = event.currentTarget.dataset.font;
+    const isEditingSelected = this.fontPanelMode === 'edit' && this.hasSelectedTextLayer();
+    this.fontPanelMode = 'create';
     this.setData({
       textFontFamily: fontFamily,
       showFontPanel: false,
       showTopTools: true,
       showBottomTools: true,
     });
+    if (isEditingSelected) {
+      await this.mutateSelectedText((layer) => {
+        layer.fontFamily = fontFamily;
+      });
+      return;
+    }
     this.addText();
   },
 

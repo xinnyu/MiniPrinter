@@ -1,8 +1,20 @@
 const app = getApp();
-const { buildPrintPayload, ERROR_INFO } = require('../../utils/protocol');
+const {
+  buildPrintPayload,
+  ERROR_INFO,
+  PRINT_CANCELLED_CODE,
+  BLE_DISCONNECTED_CODE,
+} = require('../../utils/protocol');
 const { createPreview } = require('../../utils/canvas');
 const { choosePrinterImageState, displayPathForNormalMode } = require('../../utils/editor-state');
 const { previewButtonClass, printerStatusItems } = require('../../utils/ui-state');
+
+const IDLE_PRINT_PROGRESS = {
+  active: false,
+  sentRows: 0,
+  totalRows: 0,
+  percent: 0,
+};
 
 Page({
   data: {
@@ -27,6 +39,10 @@ Page({
     isPreviewing: false,
     imageScale: 1,
     bleConnectionStatus: 'none',
+    deviceType: 'ESP32',
+    connectedDeviceName: '',
+    printProgress: IDLE_PRINT_PROGRESS,
+    previewDimensionsText: '',
   },
 
   onLoad() {
@@ -37,6 +53,9 @@ Page({
         info,
         statusItems: printerStatusItems(info),
         bleConnectionStatus: snapshot.connectionStatus,
+        deviceType: snapshot.deviceType || this.data.deviceType,
+        connectedDeviceName: snapshot.connectedDeviceName || '',
+        printProgress: snapshot.printProgress || IDLE_PRINT_PROGRESS,
       });
     });
   },
@@ -53,12 +72,16 @@ Page({
         rows: [],
         imageScale: 1,
         editorDraft: nextState.editorDraft,
+        previewDimensionsText: '',
       });
     }
   },
 
   onUnload() {
     wx.hideLoading();
+    if (this.bluetooth && typeof this.bluetooth.cancelPrint === 'function' && this.data.isPrinting) {
+      this.bluetooth.cancelPrint();
+    }
     if (this.imageActionTimer) {
       clearTimeout(this.imageActionTimer);
       this.imageActionTimer = null;
@@ -134,15 +157,19 @@ Page({
     wx.navigateTo({ url: `/pages/editor/editor?src=${encodeURIComponent(this.data.originalImagePath)}` });
   },
 
+  openConnectPage() {
+    const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
+    if (pages.length > 1) {
+      wx.navigateBack({ delta: 1 });
+    } else {
+      wx.redirectTo({ url: '/pages/connect/connect' });
+    }
+  },
+
   handleStatusTap(event) {
     if (event.currentTarget.dataset.key !== 'connectionStatus') return;
     if (this.data.info.connectionStatus === 'error') {
-      const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
-      if (pages.length > 1) {
-        wx.navigateBack({ delta: 1 });
-      } else {
-        wx.redirectTo({ url: '/pages/connect/connect' });
-      }
+      this.openConnectPage();
     }
   },
 
@@ -271,12 +298,20 @@ Page({
         displayImagePath: result.path,
         rows: result.rows,
         imageScale: 1,
+        previewDimensionsText: result.width && result.height ? `${result.width} × ${result.height} px` : '',
       });
       return true;
     } catch (error) {
       wx.showToast({ title: '预览失败', icon: 'none' });
       console.error(error);
       return false;
+    }
+  },
+
+  cancelPrint() {
+    if (!this.data.isPrinting) return;
+    if (this.bluetooth && typeof this.bluetooth.cancelPrint === 'function') {
+      this.bluetooth.cancelPrint();
     }
   },
 
@@ -310,12 +345,26 @@ Page({
       wx.showLoading({ title: '下发中' });
       loadingShown = true;
       const payload = buildPrintPayload(this.data.rows);
-      await this.bluetooth.sendPrintPayload(payload);
+      await this.bluetooth.sendPrintPayload(payload, {
+        retryOnBusy: true,
+        onProgress: (progress) => {
+          this.setData({ printProgress: progress });
+        },
+      });
     } catch (error) {
-      wx.showToast({ title: '打印失败', icon: 'none' });
+      if (error && error.code === PRINT_CANCELLED_CODE) {
+        wx.showToast({ title: '已取消打印', icon: 'none' });
+      } else if (error && error.code === BLE_DISCONNECTED_CODE) {
+        wx.showToast({ title: '蓝牙已断开，打印已中止', icon: 'none' });
+      } else {
+        wx.showToast({ title: '打印失败', icon: 'none' });
+      }
       console.error(error);
     } finally {
-      this.setData({ isPrinting: false });
+      this.setData({
+        isPrinting: false,
+        printProgress: IDLE_PRINT_PROGRESS,
+      });
       if (loadingShown) wx.hideLoading();
     }
   },

@@ -2,6 +2,8 @@ const protocol = require('../utils/protocol');
 const {
   DEVICE_NAME,
   ERROR_INFO,
+  PRINT_CANCELLED_CODE,
+  BLE_DISCONNECTED_CODE,
   asUint8Array,
   toArrayBuffer,
   parsePrinterInfo,
@@ -9,11 +11,21 @@ const {
   chooseWriteType,
   getPrintRowGapMs,
   estimateDistance,
+  estimateSignalLevel,
   getChipProfile,
+  getAdvertisedDeviceName,
   planBleWriteChunks,
+  createProtocolError,
+  formatBluetoothError,
 } = protocol;
 
 const DEFAULT_BLE_CHUNK_SIZE = 20;
+const IDLE_PRINT_PROGRESS = {
+  active: false,
+  sentRows: 0,
+  totalRows: 0,
+  percent: 0,
+};
 
 function promisifyWx(name, options = {}) {
   return new Promise((resolve, reject) => {
@@ -31,6 +43,7 @@ class BluetoothPrinterService {
     this.connectionStatus = 'none';
     this.devices = [];
     this.deviceId = '';
+    this.connectedDeviceName = '';
     this.writeCharacteristicId = '';
     this.writeType = undefined;
     this.writeProperties = {};
@@ -46,8 +59,14 @@ class BluetoothPrinterService {
     this.isDiscovering = false;
     this.remainingSeconds = 0;
     this.discoveryListenerRegistered = false;
+    this.adapterStateListenerRegistered = false;
+    this.adapterAvailable = true;
+    this.lastError = '';
     this.maxChunkSize = DEFAULT_BLE_CHUNK_SIZE;
     this.initPromise = null;
+    this.printJobId = 0;
+    this.isPrinting = false;
+    this.printProgress = { ...IDLE_PRINT_PROGRESS };
   }
 
   get profile() {
@@ -68,6 +87,12 @@ class BluetoothPrinterService {
       info: this.info,
       isDiscovering: this.isDiscovering,
       remainingSeconds: this.remainingSeconds,
+      connectedDeviceId: this.deviceId,
+      connectedDeviceName: this.connectedDeviceName,
+      adapterAvailable: this.adapterAvailable,
+      lastError: this.lastError,
+      isPrinting: this.isPrinting,
+      printProgress: { ...this.printProgress },
     };
   }
 
@@ -84,6 +109,7 @@ class BluetoothPrinterService {
 
   clearWritableState() {
     this.deviceId = '';
+    this.connectedDeviceName = '';
     this.serviceId = '';
     this.writeCharacteristicId = '';
     this.writeType = undefined;
@@ -99,11 +125,17 @@ class BluetoothPrinterService {
       this.initPromise = (async () => {
         try {
           await promisifyWx('openBluetoothAdapter');
+          this.adapterAvailable = true;
+          this.lastError = '';
         } catch (error) {
           const message = String(error && (error.errMsg || error.message || error));
           if (!message.includes('already opened')) {
+            this.adapterAvailable = false;
+            this.lastError = formatBluetoothError(error);
             throw error;
           }
+          this.adapterAvailable = true;
+          this.lastError = '';
         }
         wx.onBLEConnectionStateChange((event) => {
           if (event.deviceId === this.deviceId && !event.connected && this.hasPrinterInfo) {
@@ -111,6 +143,29 @@ class BluetoothPrinterService {
           }
         });
         wx.onBLECharacteristicValueChange((event) => this.handleNotify(event));
+        if (!this.adapterStateListenerRegistered && typeof wx.onBluetoothAdapterStateChange === 'function') {
+          wx.onBluetoothAdapterStateChange((event) => {
+            const available = Boolean(event && event.available);
+            this.adapterAvailable = available;
+            if (!available) {
+              this.lastError = '请先开启手机蓝牙后再试';
+              if (this.isDiscovering) {
+                this.clearDiscoveryTimers();
+                this.isDiscovering = false;
+                this.remainingSeconds = 0;
+              }
+              if (this.deviceId || this.connectionStatus === 'connected' || this.connectionStatus === 'connecting') {
+                this.markFailed();
+              } else {
+                this.emit();
+              }
+            } else {
+              this.lastError = '';
+              this.emit();
+            }
+          });
+          this.adapterStateListenerRegistered = true;
+        }
         this.initialized = true;
       })().finally(() => {
         this.initPromise = null;
@@ -191,7 +246,7 @@ class BluetoothPrinterService {
   }
 
   addDevice(device) {
-    const name = device.name || device.localName;
+    const name = getAdvertisedDeviceName(device);
     if (!name) return;
 
     const existingIndex = this.devices.findIndex((item) => item.deviceId === device.deviceId);
@@ -203,6 +258,8 @@ class BluetoothPrinterService {
       ...device,
       name,
       distance,
+      signalLevel: estimateSignalLevel(device.RSSI),
+      isTarget: name === DEVICE_NAME,
     };
     if (name === DEVICE_NAME) {
       this.devices.unshift(next);
@@ -215,12 +272,18 @@ class BluetoothPrinterService {
   }
 
   async connect(device) {
-    if ((device.name || device.localName) !== DEVICE_NAME) {
+    const deviceName = getAdvertisedDeviceName(device);
+    if (deviceName !== DEVICE_NAME) {
       wx.showToast({ title: `请选择设备名称为 ${DEVICE_NAME} 的设备`, icon: 'none' });
       return;
     }
+    if (this.connectionStatus === 'connecting') {
+      return;
+    }
 
+    this.cancelPrint();
     this.clearWritableState();
+    this.lastError = '';
     this.connectionStatus = 'connecting';
     this.emit();
     this.resetDisconnectTimer();
@@ -228,6 +291,7 @@ class BluetoothPrinterService {
     try {
       await this.initAdapter();
     } catch (error) {
+      this.lastError = formatBluetoothError(error);
       this.markFailed();
       throw error;
     }
@@ -235,6 +299,7 @@ class BluetoothPrinterService {
     try {
       await promisifyWx('createBLEConnection', { deviceId: device.deviceId, timeout: 10000 });
       this.deviceId = device.deviceId;
+      this.connectedDeviceName = deviceName;
       this.connectionStatus = 'connected';
       this.emit();
       await this.trySetMtu();
@@ -243,6 +308,7 @@ class BluetoothPrinterService {
         this.emit();
       }
     } catch (error) {
+      this.lastError = formatBluetoothError(error);
       this.markFailed();
       throw error;
     }
@@ -355,8 +421,18 @@ class BluetoothPrinterService {
     this.emit();
   }
 
+  cancelPrint() {
+    this.printJobId += 1;
+    if (this.isPrinting || this.printProgress.active) {
+      this.isPrinting = false;
+      this.printProgress = { ...IDLE_PRINT_PROGRESS };
+      this.emit();
+    }
+  }
+
   async disconnect() {
     clearTimeout(this.disconnectTimer);
+    this.cancelPrint();
     try {
       if (this.deviceId) {
         await promisifyWx('closeBLEConnection', { deviceId: this.deviceId });
@@ -365,14 +441,25 @@ class BluetoothPrinterService {
       console.warn('closeBLEConnection failed', error);
     } finally {
       this.connectionStatus = 'none';
+      this.lastError = '';
       this.clearWritableState();
       this.info = { ...ERROR_INFO };
       this.emit();
     }
   }
 
+  isWritable() {
+    return Boolean(this.deviceId && this.hasPrinterInfo && this.serviceId && this.writeCharacteristicId);
+  }
+
   async writeBytes(bytes, options = {}) {
-    if (!this.deviceId || !this.hasPrinterInfo || !this.serviceId || !this.writeCharacteristicId) {
+    if (options.jobId != null && options.jobId !== this.printJobId) {
+      throw createProtocolError(PRINT_CANCELLED_CODE, 'Print cancelled');
+    }
+    if (!this.isWritable()) {
+      if (options.startedWritable) {
+        throw createProtocolError(BLE_DISCONNECTED_CODE, 'Bluetooth disconnected during transfer');
+      }
       return;
     }
     const data = asUint8Array(bytes);
@@ -383,18 +470,54 @@ class BluetoothPrinterService {
     if (!writeType) {
       return;
     }
+    const configuredRetries = Number(options.retries || 0);
     for (let index = 0; index < chunks.length; index += 1) {
+      if (options.jobId != null && options.jobId !== this.printJobId) {
+        throw createProtocolError(PRINT_CANCELLED_CODE, 'Print cancelled');
+      }
+      if (!this.isWritable()) {
+        if (options.startedWritable) {
+          throw createProtocolError(BLE_DISCONNECTED_CODE, 'Bluetooth disconnected during transfer');
+        }
+        return;
+      }
       const chunk = chunks[index];
-      try {
-        await promisifyWx('writeBLECharacteristicValue', {
-          deviceId: this.deviceId,
-          serviceId: this.serviceId,
-          characteristicId: this.writeCharacteristicId,
-          value: toArrayBuffer(chunk),
-          writeType,
-        });
-      } catch (error) {
-        console.warn('writeBLECharacteristicValue failed', error);
+      const maxRetries = configuredRetries > 0 ? configuredRetries : (options.retryOnBusy ? 2 : 0);
+      let attempt = 0;
+      let lastError = null;
+      while (attempt <= maxRetries) {
+        try {
+          await promisifyWx('writeBLECharacteristicValue', {
+            deviceId: this.deviceId,
+            serviceId: this.serviceId,
+            characteristicId: this.writeCharacteristicId,
+            value: toArrayBuffer(chunk),
+            writeType,
+          });
+          lastError = null;
+          break;
+        } catch (error) {
+          lastError = error;
+          const errCode = Number(error && error.errCode);
+          const canRetry = attempt < maxRetries && (configuredRetries > 0 || errCode === 10008);
+          if (!canRetry) {
+            break;
+          }
+          attempt += 1;
+          await protocol.delay(15);
+          if (options.jobId != null && options.jobId !== this.printJobId) {
+            throw createProtocolError(PRINT_CANCELLED_CODE, 'Print cancelled');
+          }
+          if (!this.isWritable()) {
+            throw createProtocolError(BLE_DISCONNECTED_CODE, 'Bluetooth disconnected during transfer');
+          }
+        }
+      }
+      if (lastError) {
+        console.warn('writeBLECharacteristicValue failed', lastError);
+        if (options.throwOnWriteError) {
+          throw lastError;
+        }
         if (options.withResponse) {
           await protocol.delay(1000);
         }
@@ -410,11 +533,62 @@ class BluetoothPrinterService {
   }
 
   async sendRows(rows, options = {}) {
+    const totalRows = Array.isArray(rows) ? rows.length : 0;
     const rowGapMs = getPrintRowGapMs(options, this.deviceType);
-    for (let index = 0; index < rows.length; index += 1) {
-      await this.writeBytes(rows[index], options);
-      if (rowGapMs > 0) {
-        await protocol.delay(rowGapMs);
+    const jobId = ++this.printJobId;
+    const startedWritable = this.isWritable();
+
+    this.isPrinting = totalRows > 0;
+    this.printProgress = {
+      active: totalRows > 0,
+      sentRows: 0,
+      totalRows,
+      percent: 0,
+    };
+    if (totalRows > 0 && typeof options.onProgress === 'function') {
+      options.onProgress({ ...this.printProgress });
+    }
+    this.emit();
+
+    try {
+      for (let index = 0; index < totalRows; index += 1) {
+        if (this.printJobId !== jobId) {
+          throw createProtocolError(PRINT_CANCELLED_CODE, 'Print cancelled');
+        }
+        if (startedWritable && !this.isWritable()) {
+          throw createProtocolError(BLE_DISCONNECTED_CODE, 'Bluetooth disconnected during transfer');
+        }
+        await this.writeBytes(rows[index], {
+          ...options,
+          jobId,
+          startedWritable,
+        });
+        const sentRows = index + 1;
+        const percent = Math.min(100, Math.round((sentRows / totalRows) * 100));
+        this.printProgress = {
+          active: true,
+          sentRows,
+          totalRows,
+          percent,
+        };
+        if (typeof options.onProgress === 'function') {
+          options.onProgress({ ...this.printProgress });
+        }
+        if (sentRows === totalRows || sentRows === 1 || sentRows % 16 === 0) {
+          this.emit();
+        }
+        if (rowGapMs > 0) {
+          if (this.printJobId !== jobId) {
+            throw createProtocolError(PRINT_CANCELLED_CODE, 'Print cancelled');
+          }
+          await protocol.delay(rowGapMs);
+        }
+      }
+    } finally {
+      if (this.printJobId === jobId) {
+        this.isPrinting = false;
+        this.printProgress = { ...IDLE_PRINT_PROGRESS };
+        this.emit();
       }
     }
   }

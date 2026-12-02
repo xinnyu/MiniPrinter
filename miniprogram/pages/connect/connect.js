@@ -1,5 +1,10 @@
 const app = getApp();
-const { CHIP_TYPE_OPTIONS } = require('../../utils/protocol');
+const {
+  CHIP_TYPE_OPTIONS,
+  DEVICE_NAME,
+  estimateSignalLevel,
+  formatBluetoothError,
+} = require('../../utils/protocol');
 const {
   deviceDistanceText,
   searchButtonDisabled,
@@ -19,6 +24,10 @@ Page({
     searchButtonPulseClass: '',
     searchButtonText: searchButtonText(false, 0),
     connectionStatus: 'none',
+    adapterAvailable: true,
+    errorMessage: '',
+    targetDeviceName: DEVICE_NAME,
+    connectingDeviceId: '',
   },
 
   scheduleSearch() {
@@ -32,19 +41,25 @@ Page({
     this.bluetooth = app.globalData.bluetooth;
     this.unsubscribe = this.bluetooth.subscribe((snapshot) => {
       const deviceTypeIndex = this.data.deviceTypes.indexOf(snapshot.deviceType);
+      const devices = (snapshot.devices || []).map((device) => ({
+        ...device,
+        distanceText: deviceDistanceText(device.distance),
+        signalLevel: device.signalLevel || estimateSignalLevel(device.RSSI),
+        isTarget: typeof device.isTarget === 'boolean' ? device.isTarget : (device.name === DEVICE_NAME),
+      }));
       this.setData({
         deviceType: snapshot.deviceType,
         deviceTypeIndex: deviceTypeIndex >= 0 ? deviceTypeIndex : 0,
-        devices: snapshot.devices.map((device) => ({
-          ...device,
-          distanceText: deviceDistanceText(device.distance),
-        })),
+        devices,
         isDiscovering: snapshot.isDiscovering,
         remainingSeconds: snapshot.remainingSeconds,
         searchButtonDisabled: searchButtonDisabled(snapshot.isDiscovering, snapshot.remainingSeconds),
         searchButtonPulseClass: searchButtonPulseClass(snapshot.isDiscovering, snapshot.remainingSeconds),
         searchButtonText: searchButtonText(snapshot.isDiscovering, snapshot.remainingSeconds),
         connectionStatus: snapshot.connectionStatus,
+        adapterAvailable: snapshot.adapterAvailable !== false,
+        errorMessage: snapshot.lastError || (snapshot.adapterAvailable === false ? '请先开启手机蓝牙后再试' : this.data.errorMessage),
+        connectingDeviceId: snapshot.connectionStatus === 'connecting' ? this.data.connectingDeviceId : '',
       });
 
       if (snapshot.connectionStatus === 'connected') {
@@ -111,18 +126,32 @@ Page({
   },
 
   async startSearch() {
+    this.setData({ errorMessage: '' });
     try {
       await this.bluetooth.search(5);
     } catch (error) {
+      const errorMessage = formatBluetoothError(error);
+      this.setData({ errorMessage });
       console.error(error);
     }
   },
 
   async connectDevice(event) {
+    if (this.data.connectionStatus === 'connecting') return;
     const device = this.data.devices[event.currentTarget.dataset.index];
+    if (!device) return;
+    this.setData({
+      errorMessage: '',
+      connectingDeviceId: device.deviceId || '',
+    });
     try {
       await this.bluetooth.connect(device);
     } catch (error) {
+      const errorMessage = formatBluetoothError(error);
+      this.setData({
+        errorMessage,
+        connectingDeviceId: '',
+      });
       console.error(error);
     }
   },

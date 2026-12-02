@@ -347,9 +347,16 @@ function imageDataToGray(imageData) {
 
   for (let index = 0; index < pixels.length; index += 1) {
     const offset = index * 4;
-    const red = data[offset];
-    const green = data[offset + 1];
-    const blue = data[offset + 2];
+    const alpha = data[offset + 3];
+    let red = data[offset];
+    let green = data[offset + 1];
+    let blue = data[offset + 2];
+    if (alpha < 255) {
+      const ratio = alpha / 255;
+      red = red * ratio + 255 * (1 - ratio);
+      green = green * ratio + 255 * (1 - ratio);
+      blue = blue * ratio + 255 * (1 - ratio);
+    }
     pixels[index] = Math.round(red * 0.299 + green * 0.587 + blue * 0.114);
   }
 
@@ -472,6 +479,37 @@ function stuckiDither(source, threshold = 127, isTextMode = false) {
   return { width: gray.width, height: gray.height, pixels };
 }
 
+function jarvisJudiceNinkeDither(source, threshold = 127) {
+  const gray = source.pixels ? source : imageDataToGray(source);
+  const pixels = new Uint8ClampedArray(gray.pixels);
+  const offsets = [
+    [1, 0, 7], [2, 0, 5],
+    [-2, 1, 3], [-1, 1, 5], [0, 1, 7], [1, 1, 5], [2, 1, 3],
+    [-2, 2, 1], [-1, 2, 3], [0, 2, 5], [1, 2, 3], [2, 2, 1],
+  ];
+
+  for (let y = 0; y < gray.height; y += 1) {
+    for (let x = 0; x < gray.width; x += 1) {
+      const index = y * gray.width + x;
+      const oldPixel = pixels[index];
+      const newPixel = oldPixel > threshold ? 255 : 0;
+      const error = oldPixel - newPixel;
+      pixels[index] = newPixel;
+
+      offsets.forEach(([dx, dy, factor]) => {
+        const targetX = x + dx;
+        const targetY = y + dy;
+        if (targetX >= 0 && targetX < gray.width && targetY >= 0 && targetY < gray.height) {
+          const targetIndex = targetY * gray.width + targetX;
+          pixels[targetIndex] = diffuseError(pixels[targetIndex], error, factor, 48);
+        }
+      });
+    }
+  }
+
+  return { width: gray.width, height: gray.height, pixels };
+}
+
 function packBinaryRows(binary) {
   const rowSize = Math.floor(binary.width / 8);
   const rows = [];
@@ -511,6 +549,7 @@ module.exports = {
   grayToImageData,
   floydSteinbergDither,
   stuckiDither,
+  jarvisJudiceNinkeDither,
   packBinaryRows,
   pickDither,
 };

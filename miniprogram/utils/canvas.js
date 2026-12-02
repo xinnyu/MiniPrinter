@@ -94,17 +94,21 @@ function loadCanvasImage(canvas, src) {
   });
 }
 
-function targetCanvasSizeForImage(imageInfo, targetWidth, rotate = 0) {
+const MAX_PRINT_HEIGHT = 2400;
+
+function targetCanvasSizeForImage(imageInfo, targetWidth, rotate = 0, options = {}) {
   const width = Math.max(1, Number(targetWidth || PRINT_WIDTH));
   const imageWidth = Math.max(1, Number(imageInfo && imageInfo.width) || 1);
   const imageHeight = Math.max(1, Number(imageInfo && imageInfo.height) || 1);
   const normalizedRotate = normalizeRotation(rotate);
   const sourceWidth = normalizedRotate === 90 || normalizedRotate === 270 ? imageHeight : imageWidth;
   const sourceHeight = normalizedRotate === 90 || normalizedRotate === 270 ? imageWidth : imageHeight;
+  const rawHeight = Math.max(1, Math.round(sourceHeight * width / sourceWidth));
+  const maxHeight = Number(options.maxHeight || MAX_PRINT_HEIGHT);
 
   return {
     width,
-    height: Math.max(1, Math.round(sourceHeight * width / sourceWidth)),
+    height: Math.min(maxHeight, rawHeight),
   };
 }
 
@@ -280,6 +284,7 @@ async function createPreview(page, selector, imagePath, options) {
 
 module.exports = {
   PRINT_WIDTH,
+  MAX_PRINT_HEIGHT,
   createCanvasSelector,
   drawImageToCanvas,
   createPreview,
