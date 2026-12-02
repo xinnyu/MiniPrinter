@@ -22,10 +22,12 @@ function previewButtonClass(isPreview) {
 }
 
 function printerStatusItems(info = {}) {
+  const connectionStatus = info.connectionStatus || 'error';
+  const disconnected = connectionStatus === 'error';
   return [
-    { key: 'connectionStatus', label: '连接', status: info.connectionStatus || 'error' },
-    { key: 'workingStatus', label: '工作', status: info.workingStatus || 'error' },
-    { key: 'paperStatus', label: '纸张', status: info.paperStatus || 'error' },
+    { key: 'connectionStatus', label: '连接', status: connectionStatus },
+    { key: 'workingStatus', label: '工作', status: disconnected ? 'muted' : (info.workingStatus || 'error') },
+    { key: 'paperStatus', label: '纸张', status: disconnected ? 'muted' : (info.paperStatus || 'error') },
   ];
 }
 
