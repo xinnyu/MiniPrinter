@@ -1,9 +1,6 @@
 <view class="editor-page">
   <view class="topbar" wx:if="{{showTopTools}}">
-    <button class="top-button icon-top-button" bindtap="cancel">
-      <text class="topbar-icon retake-icon"></text>
-    </button>
-    <view class="topbar-center">
+    <view class="topbar-left">
       <view class="history" wx:if="{{activeTool !== 'crop'}}">
         <button class="round-button" bindtap="undo" disabled="{{undoDisabled}}">
           <text class="topbar-icon undo-icon"></text>
@@ -12,6 +9,7 @@
           <text class="topbar-icon redo-icon"></text>
         </button>
       </view>
+      <text wx:else class="topbar-mode-title">裁剪与旋转</text>
       <button wx:if="{{selectedLayerIndex >= 0 && activeTool !== 'crop'}}" class="delete-layer-button" bindtap="deleteSelected">
         <text class="topbar-icon delete-layer-icon"></text>
         <text class="delete-layer-text">删除</text>
@@ -107,15 +105,22 @@
       </button>
     </view>
     <scroll-view class="sticker-panel-body" scroll-y>
-      <image
-        wx:for="{{stickers}}"
-        wx:key="*this"
-        class="sticker-panel-item"
-        src="{{item}}"
-        mode="aspectFit"
-        data-src="{{item}}"
-        bindtap="addSticker"
-      />
+      <view class="sticker-panel-grid">
+        <view
+          wx:for="{{stickers}}"
+          wx:key="id"
+          class="sticker-card"
+          data-src="{{item.src}}"
+          bindtap="addSticker"
+        >
+          <image
+            class="sticker-card-image"
+            src="{{item.src}}"
+            mode="aspectFit"
+          />
+          <text class="sticker-card-label">{{item.label}}</text>
+        </view>
+      </view>
     </scroll-view>
   </view>
 

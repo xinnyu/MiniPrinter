@@ -1,6 +1,6 @@
 const DRAW_COLORS = [
-  '#ffffff',
   '#111111',
+  '#ffffff',
   '#f95051',
   '#f89c3b',
   '#ffc300',
@@ -13,7 +13,28 @@ const DRAW_COLORS = [
 ];
 
 const DEFAULT_DRAW_COLOR = '#f95051';
-const DEFAULT_TEXT_COLOR = '#ffffff';
+const DEFAULT_TEXT_COLOR = '#111111';
+
+const STICKER_ITEMS = [
+  { id: 'sticker_01', src: '/assets/stickers/imageSticker1.png', label: '笑脸' },
+  { id: 'sticker_02', src: '/assets/stickers/imageSticker2.png', label: '墨镜' },
+  { id: 'sticker_03', src: '/assets/stickers/imageSticker3.png', label: '眨眼' },
+  { id: 'sticker_04', src: '/assets/stickers/imageSticker4.png', label: '星星眼' },
+  { id: 'sticker_05', src: '/assets/stickers/imageSticker5.png', label: '爱心' },
+  { id: 'sticker_06', src: '/assets/stickers/imageSticker6.png', label: '点赞' },
+  { id: 'sticker_07', src: '/assets/stickers/imageSticker7.png', label: '星标' },
+  { id: 'sticker_08', src: '/assets/stickers/imageSticker8.png', label: '皇冠' },
+  { id: 'sticker_09', src: '/assets/stickers/imageSticker9.png', label: 'OK印章' },
+  { id: 'sticker_10', src: '/assets/stickers/imageSticker10.png', label: '清单' },
+  { id: 'sticker_11', src: '/assets/stickers/imageSticker11.png', label: '重要' },
+  { id: 'sticker_12', src: '/assets/stickers/imageSticker12.png', label: '闪电' },
+  { id: 'sticker_13', src: '/assets/stickers/imageSticker13.png', label: '咖啡' },
+  { id: 'sticker_14', src: '/assets/stickers/imageSticker14.png', label: '猫爪' },
+  { id: 'sticker_15', src: '/assets/stickers/imageSticker15.png', label: '纸飞机' },
+  { id: 'sticker_16', src: '/assets/stickers/imageSticker16.png', label: '太阳' },
+  { id: 'sticker_17', src: '/assets/stickers/imageSticker17.png', label: '气泡' },
+  { id: 'sticker_18', src: '/assets/stickers/imageSticker18.png', label: '裁切' },
+];
 const EDITOR_CANVAS_WIDTH = 384;
 const BLANK_IMAGE_SIZE = {
   width: EDITOR_CANVAS_WIDTH,
@@ -248,6 +269,7 @@ module.exports = {
   FILTERS,
   FONT_FAMILIES,
   FONT_SIZE_RANGE,
+  STICKER_ITEMS,
   resolveTextFontSpec,
   getTextFontLabel,
   buildCanvasFontString,
