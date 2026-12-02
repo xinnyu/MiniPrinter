@@ -106,6 +106,14 @@ function createMockWeChatRuntime(options = {}) {
     canvasHeight: options.canvasHeight || 8,
   };
 
+  class MockImageData {
+    constructor(w, h, data) {
+      this.width = w;
+      this.height = h;
+      this.data = data || new Uint8ClampedArray(w * h * 4);
+    }
+  }
+
   function createFakeCanvas() {
     let width = 384;
     let height = state.canvasHeight;
@@ -144,6 +152,9 @@ function createMockWeChatRuntime(options = {}) {
         });
         return img;
       },
+      createImageData(w, h) {
+        return new MockImageData(w, h);
+      },
       getContext() {
         return {
           fillStyle: '#ffffff',
@@ -168,6 +179,7 @@ function createMockWeChatRuntime(options = {}) {
           stroke() {},
           fill() {},
           fillText() {},
+          measureText(str) { return { width: String(str || '').length * 10 }; },
           clearRect() {},
           fillRect() {
             if (state.canvasPixels && state.canvasPixels.length === currentData.length) {
@@ -179,10 +191,18 @@ function createMockWeChatRuntime(options = {}) {
               currentData.set(state.canvasPixels);
             }
           },
-          getImageData() {
-            return { width, height, data: new Uint8ClampedArray(currentData) };
+          createImageData(w, h) {
+            return new MockImageData(w, h);
+          },
+          getImageData(x, y, w, h) {
+            const targetW = w || width;
+            const targetH = h || height;
+            return new MockImageData(targetW, targetH, new Uint8ClampedArray(currentData));
           },
           putImageData(imgData) {
+            if (!(imgData instanceof MockImageData)) {
+              throw new TypeError("Failed to execute 'putImageData' on 'CanvasRenderingContext2D': parameter 1 is not of type 'ImageData'.");
+            }
             currentData = new Uint8ClampedArray(imgData.data);
           },
         };
@@ -825,9 +845,14 @@ async function testE2EUserCancelPrintStopsBeforeStartCommand() {
 }
 
 async function testE2EEmptyGuardOversizedImageClampDuplicateTapAndAdapterPowerOff() {
-  // 1. Oversized image height clamping protects WeChat Canvas 2D memory
+  // 1. Oversized image height clamping preserves aspect ratio without squashing
   const clamped = canvasUtil.targetCanvasSizeForImage({ width: 100, height: 2000 }, 384, 0);
-  assert.deepStrictEqual(clamped, { width: 384, height: canvasUtil.MAX_PRINT_HEIGHT });
+  assert.deepStrictEqual(clamped, { width: 120, height: canvasUtil.MAX_PRINT_HEIGHT });
+  assert.strictEqual(
+    Math.abs((clamped.width / clamped.height) - (100 / 2000)) < 0.001,
+    true,
+    'targetCanvasSizeForImage must preserve aspect ratio when height exceeds MAX_PRINT_HEIGHT'
+  );
 
   const printer = new VirtualMiniPrinter({ statusBytes: [80, 29, 0, 0] });
   const runtime = createMockWeChatRuntime({ peripherals: [printer], canvasHeight: 3 });

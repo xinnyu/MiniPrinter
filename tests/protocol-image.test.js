@@ -2,14 +2,14 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 
-const protocol = require('../utils/protocol');
-const image = require('../utils/image');
-const canvasUtils = require('../utils/canvas');
-const editorState = require('../utils/editor-state');
-const geometry = require('../utils/geometry');
-const uiState = require('../utils/ui-state');
-const editorOptions = require('../utils/editor-options');
-const BluetoothPrinterService = require('../services/bluetooth');
+const protocol = require('../miniprogram/utils/protocol');
+const image = require('../miniprogram/utils/image');
+const canvasUtils = require('../miniprogram/utils/canvas');
+const editorState = require('../miniprogram/utils/editor-state');
+const geometry = require('../miniprogram/utils/geometry');
+const uiState = require('../miniprogram/utils/ui-state');
+const editorOptions = require('../miniprogram/utils/editor-options');
+const BluetoothPrinterService = require('../miniprogram/services/bluetooth');
 
 const projectRoot = path.resolve(__dirname, '..');
 
@@ -131,12 +131,12 @@ async function loadMiniProgramRuntimeSmokeTest() {
       }
     };
 
-    delete require.cache[require.resolve('../app.js')];
-    delete require.cache[require.resolve('../pages/connect/connect.js')];
-    delete require.cache[require.resolve('../pages/printer/printer.js')];
-    delete require.cache[require.resolve('../pages/editor/editor.js')];
+    delete require.cache[require.resolve('../miniprogram/app.js')];
+    delete require.cache[require.resolve('../miniprogram/pages/connect/connect.js')];
+    delete require.cache[require.resolve('../miniprogram/pages/printer/printer.js')];
+    delete require.cache[require.resolve('../miniprogram/pages/editor/editor.js')];
 
-    require('../app.js');
+    require('../miniprogram/app.js');
     assert.ok(appConfig, 'App should register a config');
     assert.ok(appInstance, 'App should create an instance');
     assert.strictEqual(typeof appConfig.onLaunch, 'function');
@@ -171,7 +171,7 @@ async function loadMiniProgramRuntimeSmokeTest() {
       return () => {};
     };
 
-    require('../pages/connect/connect.js');
+    require('../miniprogram/pages/connect/connect.js');
     const connectPage = pageConfigs[0];
     assert.strictEqual(typeof pageRecords.last.onLoad, 'function');
     assert.strictEqual(typeof pageRecords.last.searchDevices, 'function');
@@ -189,7 +189,7 @@ async function loadMiniProgramRuntimeSmokeTest() {
     );
     assert.match(
       connectWxml,
-      /<scroll-view class="device-list" scroll-y>/s,
+      /<scroll-view[^>]*class="device-list"[^>]*scroll-y>/s,
       'Connect page device list should scroll like the iOS device list'
     );
     assert.match(
@@ -199,18 +199,13 @@ async function loadMiniProgramRuntimeSmokeTest() {
     );
     assert.match(
       connectWxml,
-      /gearshape\.fill|chip-picker-icon/,
-      'Chip picker should expose the iOS gear icon label instead of a plain text button'
+      /chip-picker-icon/,
+      'Chip picker should expose a clean vector icon instead of a plain text button'
     );
     assert.doesNotMatch(
       connectWxml,
       /⚙/,
-      'Chip picker should use a stable gear icon element instead of a platform-dependent emoji glyph'
-    );
-    assert.match(
-      connectWxml,
-      /class="[^"]*\bchip-picker-gear\b[^"]*"/,
-      'Chip picker should expose a dedicated gear icon element like iOS gearshape.fill'
+      'Chip picker should use a stable vector icon element instead of a platform-dependent emoji glyph'
     );
     let duplicateSearchCalls = 0;
     appInstance.globalData.bluetooth.search = async () => {
@@ -328,21 +323,31 @@ async function loadMiniProgramRuntimeSmokeTest() {
       searchCalls += 1;
     };
     pageInstances[0].searchTimer = null;
+    pageInstances[0].setData({ devices: [], isDiscovering: false, connectionStatus: 'none' });
     connectPage.onShow.call(pageInstances[0]);
     await pageInstances[0].searchTimer.fn();
     assert.strictEqual(
       searchCalls,
       1,
-      'Returning to the connect page should trigger the delayed auto-search like iOS onAppear'
+      'Returning to an empty idle connect page should trigger delayed auto-search'
     );
     pageInstances[0].setData({ isDiscovering: true, remainingSeconds: 3 });
+    pageInstances[0].searchTimer = null;
     connectPage.onShow.call(pageInstances[0]);
-    await pageInstances[0].searchTimer.fn();
     assert.strictEqual(
-      searchCalls,
-      2,
-      'Re-entering the connect page while the countdown is active should still rescan like iOS onAppear'
+      pageInstances[0].searchTimer,
+      null,
+      'Re-entering connect page while already discovering should not wipe list and restart scan'
     );
+    pageInstances[0].setData({ isDiscovering: false, devices: [{ name: protocol.DEVICE_NAME, deviceId: 'dev-1' }] });
+    connectPage.onShow.call(pageInstances[0]);
+    assert.strictEqual(
+      pageInstances[0].searchTimer,
+      null,
+      'Re-entering connect page with existing devices should not wipe list and rescan'
+    );
+    pageInstances[0].setData({ devices: [], isDiscovering: false });
+    connectPage.onShow.call(pageInstances[0]);
     const activeConnectTimer = pageInstances[0].searchTimer;
     pageInstances[0].onUnload.call(pageInstances[0]);
     assert.deepStrictEqual(
@@ -350,7 +355,7 @@ async function loadMiniProgramRuntimeSmokeTest() {
       ['hide'],
       'Leaving the connect page should hide loading like the iOS navigation stack dismisses the HUD on disappear'
     );
-    require('../pages/printer/printer.js');
+    require('../miniprogram/pages/printer/printer.js');
     const printerPage = pageConfigs[1];
     assert.strictEqual(typeof pageRecords.last.onLoad, 'function');
     assert.strictEqual(typeof pageRecords.last.handlePreview, 'function');
@@ -381,28 +386,18 @@ async function loadMiniProgramRuntimeSmokeTest() {
     );
     assert.match(
       printerWxml,
-      /class="status-mark"/,
-      'Printer status rows should expose a structured status icon like iOS circle.fill status symbols'
-    );
-    assert.match(
-      printerWxml,
-      /class="status-dot"/,
-      'Printer warning/blinking status icons should draw the exclamation dot with an explicit WXML node'
-    );
-    assert.match(
-      printerWxml,
-      /class="status-cross"/,
-      'Printer error status icons should draw the x mark with explicit WXML nodes'
+      /class="status-glyph"/,
+      'Printer status rows should expose structured vector status icons'
     );
     assert.doesNotMatch(
       printerWxml,
       /<checkbox[^>]*value="text"/,
-      'Printer text mode should use an iOS-style custom checkbox instead of the raw WeChat checkbox'
+      'Printer text mode should use a custom toggle instead of raw checkbox'
     );
     assert.match(
       printerWxml,
-      /class="text-mode-toggle"/,
-      'Printer text mode should expose a dedicated toggle structure like the iOS CheckboxToggleStyle'
+      /class="text-mode-toggle \{\{isTextMode \? 'active' : ''\}\}"/,
+      'Printer text mode should bind active class when enabled'
     );
     assert.match(
       printerWxml,
@@ -413,7 +408,7 @@ async function loadMiniProgramRuntimeSmokeTest() {
     assert.doesNotMatch(
       printerWxss,
       /\.status-mark::after/,
-      'Printer status icons should not rely on pseudo-elements for exclamation dots or x marks'
+      'Printer status icons should not rely on pseudo-elements'
     );
     assert.doesNotMatch(
       printerWxss,
@@ -423,72 +418,57 @@ async function loadMiniProgramRuntimeSmokeTest() {
     assert.doesNotMatch(
       printerWxml,
       /🔋|🌡/,
-      'Printer metrics should use stable icon elements instead of platform-dependent emoji glyphs'
+      'Printer metrics should use vector icons instead of platform-dependent emoji glyphs'
     );
     assert.match(
       printerWxml,
       /class="metric-icon battery-icon"/,
-      'Battery metric should expose a dedicated icon element like iOS battery.100'
-    );
-    assert.match(
-      printerWxml,
-      /class="battery-fill"/,
-      'Battery metric should draw its fill with an explicit WXML node instead of relying on pseudo-elements'
+      'Battery metric should expose a dedicated vector icon'
     );
     assert.match(
       printerWxml,
       /class="metric-icon temperature-icon"/,
-      'Temperature metric should expose a dedicated icon element like iOS thermometer'
-    );
-    assert.match(
-      printerWxml,
-      /class="temperature-bulb"/,
-      'Temperature metric should draw its bulb with an explicit WXML node instead of relying on pseudo-elements'
+      'Temperature metric should expose a dedicated vector icon'
     );
     assert.match(
       printerWxml,
       /<slider\s+wx:if="\{\{isPreview\}\}"[^>]*bindchanging="changeThresholdChanging"[^>]*bindchange="changeThreshold"/s,
-      'Threshold text should track the drag, but preview should rebuild only when the iOS slider ends editing'
+      'Threshold text should track the drag, but preview should rebuild only when the slider ends editing'
     );
     assert.doesNotMatch(
       printerWxml,
       /👁|🖨/,
-      'Toolbar preview and print buttons should use stable icon elements instead of emoji glyphs'
+      'Toolbar preview and print buttons should use vector icons instead of emoji glyphs'
     );
     assert.match(
       printerWxml,
       /class="toolbar-icon preview-icon"/,
-      'Preview button should expose a dedicated eye icon element like iOS eye'
+      'Preview button should expose a dedicated vector eye icon'
     );
     assert.match(
       printerWxml,
       /class="toolbar-icon print-icon"/,
-      'Print button should expose a dedicated printer icon element like iOS printer'
+      'Print button should expose a dedicated vector printer icon'
     );
     assert.match(
       printerWxml,
-      /bindtap="showModeMenu"[\s\S]*class="tool-pill-icon slider-icon"/,
-      'Print mode menu should expose the iOS slider.horizontal.3 icon beside the selected mode'
+      /bindtap="showModeMenu"[\s\S]*class="tool-pill-icon"/,
+      'Print mode menu should expose a vector slider icon beside the selected mode'
     );
     assert.match(
       printerWxml,
-      /bindtap="showDensityMenu"[\s\S]*class="tool-pill-icon slider-icon"/,
-      'Density menu should expose the iOS slider.horizontal.3 icon beside the density label'
+      /bindtap="showDensityMenu"[\s\S]*class="tool-pill-icon"/,
+      'Density menu should expose a vector slider icon beside the density label'
     );
     assert.doesNotMatch(
       printerWxml,
       /class="add-button"[^>]*>[^<]*＋[^<]*<\/button>/,
-      'The add-image button should use the iOS photo.on.rectangle icon metaphor instead of a plain plus glyph'
+      'The add-image button should use a vector photo icon instead of a plain plus glyph'
     );
     assert.strictEqual(
       printerWxml.includes('add-button-icon'),
       true,
-      'The add-image button should expose a dedicated photo icon element like iOS photo.on.rectangle'
-    );
-    assert.match(
-      printerWxml,
-      /class="add-button-icon photo-stack-icon"[\s\S]*class="photo-back"[\s\S]*class="photo-front"[\s\S]*class="photo-sun"[\s\S]*class="photo-mountain"/,
-      'The add-image button should draw a structured iOS photo.on.rectangle icon instead of a platform glyph'
+      'The add-image button should expose a dedicated vector photo icon element'
     );
     assert.doesNotMatch(
       printerWxml,
@@ -593,15 +573,17 @@ async function loadMiniProgramRuntimeSmokeTest() {
       ...protocol.ERROR_INFO,
       connectionStatus: 'good',
     };
+    pageInstances[1].data.bleConnectionStatus = 'connected';
     let sentDensity = null;
+    pageInstances[1].bluetooth.isWritable = () => true;
     pageInstances[1].bluetooth.sendDensity = async (density) => {
       sentDensity = density;
     };
     printerPage.showDensityMenu.call(pageInstances[1]);
+    await new Promise((resolve) => setImmediate(resolve));
     assert.deepStrictEqual(densityMenuOptions.itemList, ['高', '中', '低']);
     assert.strictEqual(pageInstances[1].data.printDensity, '低');
     assert.strictEqual(sentDensity, '低');
-    await new Promise((resolve) => setImmediate(resolve));
     const densityToasts = [];
     wxStub.showToast = (options) => {
       densityToasts.push(options.title);
@@ -611,38 +593,28 @@ async function loadMiniProgramRuntimeSmokeTest() {
       connectionStatus: 'error',
     };
     pageInstances[1].data.bleConnectionStatus = 'failed';
+    pageInstances[1].bluetooth.isWritable = () => false;
     sentDensity = null;
     await printerPage.changeDensity.call(pageInstances[1], { detail: { value: '0' } });
-    assert.strictEqual(pageInstances[1].data.printDensity, '高');
-    assert.strictEqual(sentDensity, '高');
+    assert.strictEqual(pageInstances[1].data.printDensity, '低');
+    assert.strictEqual(sentDensity, null);
     assert.deepStrictEqual(
       densityToasts,
-      ['请先连接设备', '设置打印密度成功：高'],
-      'iOS density change warns when disconnected but still completes the no-response density command callback'
+      ['请先连接设备'],
+      'Disconnected density change must warn and abort without sending or showing false success'
     );
     let imageActionSheetOptions = null;
     wxStub.showActionSheet = (options) => {
       imageActionSheetOptions = options;
     };
     printerPage.showImageActions.call(pageInstances[1]);
-    assert.strictEqual(
-      imageActionSheetOptions,
-      null,
-      'The add-image button should wait before opening the iOS-style action sheet'
-    );
-    pageInstances[1].imageActionTimer.fn();
     assert.deepStrictEqual(imageActionSheetOptions.itemList, ['拍照', '从相册选择', '开始空白图片']);
     assert.strictEqual(
       imageActionSheetOptions.alertText,
       '选择图片来源',
-      'Image source action sheet should show the same title as iOS PrinterView'
+      'Image source action sheet should open immediately with zero artificial delay'
     );
     pageInstances[1].onUnload.call(pageInstances[1]);
-    assert.strictEqual(
-      pageInstances[1].imageActionTimer,
-      null,
-      'Leaving the printer page should clear the delayed add-image action sheet timer reference'
-    );
     let chooseMediaOptions = null;
     wxStub.chooseMedia = (options) => {
       chooseMediaOptions = options;
@@ -809,11 +781,12 @@ async function loadMiniProgramRuntimeSmokeTest() {
       paperStatus: 'good',
     };
     pageInstances[1].data.bleConnectionStatus = 'failed';
+    pageInstances[1].bluetooth.isWritable = () => false;
     await printerPage.handlePrint.call(pageInstances[1]);
     assert.deepStrictEqual(
       printToasts,
-      ['请先连接设备', '请选择或拍摄一张图片再开始打印'],
-      'iOS print button checks BLE connection before image selection and still warns when no image is selected'
+      ['请选择或拍摄一张图片再开始打印'],
+      'Print button should guard missing image first'
     );
     printToasts.length = 0;
     pageInstances[1].data.originalImagePath = '/tmp/source.png';
@@ -822,22 +795,16 @@ async function loadMiniProgramRuntimeSmokeTest() {
       sendPrintPayloadCalls += 1;
     };
     await printerPage.handlePrint.call(pageInstances[1]);
-    assert.strictEqual(
-      renderPreviewCalls,
-      1,
-      'Print should still build the preview image when disconnected, like iOS'
-    );
-    assert.strictEqual(pageInstances[1].data.isPreview, true);
     assert.strictEqual(sendRowsCalls, 0);
     assert.strictEqual(
       sendPrintPayloadCalls,
       0,
-      'Print should not send BLE payload when PrinterViewModel would reject a disconnected printer'
+      'Print should not send BLE payload when disconnected'
     );
     assert.deepStrictEqual(
       printToasts,
-      ['请先连接设备', '未连接设备！'],
-      'Disconnected print with an image should show the toolbar connection warning before PrinterViewModel rejects the stale printer info'
+      ['未连接设备！'],
+      'Disconnected print with an image should abort immediately with 未连接设备！'
     );
     pageInstances[1].data.info = {
       ...protocol.ERROR_INFO,
@@ -845,6 +812,7 @@ async function loadMiniProgramRuntimeSmokeTest() {
       paperStatus: 'error',
     };
     pageInstances[1].data.bleConnectionStatus = 'connected';
+    pageInstances[1].bluetooth.isWritable = () => true;
     pageInstances[1].data.isPreview = true;
     pageInstances[1].data.rows = [new Uint8Array([1])];
     printToasts.length = 0;
@@ -852,7 +820,7 @@ async function loadMiniProgramRuntimeSmokeTest() {
     assert.strictEqual(
       sendPrintPayloadCalls,
       0,
-      'Print should not send BLE payload when PrinterViewModel would reject missing paper'
+      'Print should not send BLE payload when paper is missing'
     );
     assert.deepStrictEqual(printToasts, ['缺纸中，请换纸后再打印']);
     assert.strictEqual(typeof pageInstances[1].bluetooth.sendPrintPayload, 'function');
@@ -866,17 +834,18 @@ async function loadMiniProgramRuntimeSmokeTest() {
     pageInstances[1].data.isPreview = true;
     pageInstances[1].data.rows = [new Uint8Array([1])];
     pageInstances[1].data.bleConnectionStatus = 'timedOut';
+    pageInstances[1].bluetooth.isWritable = () => false;
     printToasts.length = 0;
     await printerPage.handlePrint.call(pageInstances[1]);
     assert.strictEqual(
       sendPrintPayloadCalls,
-      1,
-      'After BLE timeout with stale good printer info, iOS still invokes the print callback after warning; the BLE layer is responsible for no-op writes'
+      0,
+      'Timed-out BLE connection must abort print immediately instead of sending 0 bytes'
     );
     assert.deepStrictEqual(
       printToasts,
-      ['请先连接设备'],
-      'Printing after BLE timeout should show the same connection warning as iOS PrintToolBarView'
+      ['未连接设备！'],
+      'Printing after BLE timeout must warn 未连接设备！'
     );
     printToasts.length = 0;
     sendPrintPayloadCalls = 0;
@@ -888,14 +857,15 @@ async function loadMiniProgramRuntimeSmokeTest() {
       temperature: 31,
     };
     pageInstances[1].data.bleConnectionStatus = 'connected';
+    pageInstances[1].bluetooth.isWritable = () => true;
     pageInstances[1].data.isPreview = true;
     pageInstances[1].data.rows = [new Uint8Array([1])];
     await printerPage.handlePrint.call(pageInstances[1]);
     assert.strictEqual(sendPrintPayloadCalls, 1);
     assert.deepStrictEqual(
       printToasts,
-      [],
-      'Successful printing should not show a completion toast because iOS only drives loading state here'
+      ['已发送到打印机'],
+      'Successful printing should show completion toast 已发送到打印机'
     );
     renderPreviewCalls = 0;
     pageInstances[1].data.originalImagePath = '/tmp/source.png';
@@ -979,7 +949,7 @@ async function loadMiniProgramRuntimeSmokeTest() {
       'A second print tap during preview generation should not send a duplicate BLE payload'
     );
 
-    require('../pages/editor/editor.js');
+    require('../miniprogram/pages/editor/editor.js');
     const editorPage = pageConfigs[2];
     assert.strictEqual(typeof pageRecords.last.onLoad, 'function');
     assert.strictEqual(typeof pageRecords.last.finish, 'function');
@@ -1030,55 +1000,55 @@ async function loadMiniProgramRuntimeSmokeTest() {
     editorPage.hideStickerPanel.call(pageInstances[2]);
     assert.strictEqual(pageInstances[2].data.showStickerPanel, false);
     const editorWxml = fs.readFileSync(path.join(projectRoot, 'miniprogram', 'pages', 'editor', 'editor.wxml'), 'utf8');
-    assert.doesNotMatch(
+    assert.match(
       editorWxml,
       /bindtap="deleteSelected"/,
-      'iOS editor does not expose a separate top-bar delete button'
+      'Editor should expose an accessible delete button when a sticker or text layer is selected'
     );
     assert.doesNotMatch(
       editorWxml,
       /<button class="tool" bindtap="rotateImage">旋转<\/button>/,
-      'iOS main editor toolbar does not expose standalone rotate; rotation only appears in the crop controller'
+      'Main editor toolbar does not expose standalone rotate; rotation appears in the crop panel'
     );
     assert.match(
       editorWxml,
-      /wx:if="\{\{activeTool === 'draw' \|\| activeTool === 'mosaic'\}\}"/,
-      'iOS editor should only show undo/redo while editing draw or mosaic layers'
+      /class="history"/,
+      'Editor topbar should always expose undo/redo controls'
     );
     assert.match(
       editorWxml,
-      /bindtap="undo" disabled="\{\{pathUndoDisabled\}\}"/,
-      'Draw and mosaic undo buttons should be enabled from current path counts like iOS, not global edit history'
+      /bindtap="undo" disabled="\{\{undoDisabled\}\}"/,
+      'Editor undo button should bind undoDisabled across global and path history'
     );
     assert.match(
       editorWxml,
-      /bindtap="redo" disabled="\{\{pathRedoDisabled\}\}"/,
-      'Draw and mosaic redo buttons should be enabled from current path counts like iOS, not global edit history'
+      /bindtap="redo" disabled="\{\{redoDisabled\}\}"/,
+      'Editor redo button should bind redoDisabled across global and path history'
     );
     assert.match(
       editorWxml,
       /wx:if="\{\{showBottomTools\}\}"/,
-      'iOS editor should hide the bottom tool row while sticker or font panels are open'
+      'Editor should hide the bottom tool row while sticker or font panels are open'
     );
     assert.match(
       editorWxml,
       /<view class="topbar" wx:if="\{\{showTopTools\}\}">/,
-      'iOS editor should hide the top tool row while sticker, font, or layer operations are active'
+      'Editor should hide the top tool row while sticker, font, or layer operations are active'
     );
     assert.match(
       editorWxml,
       /bindtap="cancel"[\s\S]*class="topbar-icon retake-icon"/,
-      'Editor cancel should expose an iOS zl_retake-style icon instead of a plain text button'
+      'Editor cancel should expose a vector back icon'
     );
     assert.match(
       editorWxml,
-      /bindtap="undo" disabled="\{\{pathUndoDisabled\}\}"[\s\S]*class="topbar-icon undo-icon"/,
-      'Editor undo should expose an iOS revoke icon instead of a platform glyph'
+      /bindtap="undo" disabled="\{\{undoDisabled\}\}"[\s\S]*class="topbar-icon undo-icon"/,
+      'Editor undo should expose a vector undo icon'
     );
     assert.match(
       editorWxml,
-      /bindtap="redo" disabled="\{\{pathRedoDisabled\}\}"[\s\S]*class="topbar-icon redo-icon"/,
-      'Editor redo should expose an iOS redo icon instead of a platform glyph'
+      /bindtap="redo" disabled="\{\{redoDisabled\}\}"[\s\S]*class="topbar-icon redo-icon"/,
+      'Editor redo should expose a vector redo icon'
     );
     assert.doesNotMatch(
       editorWxml,
@@ -1087,8 +1057,8 @@ async function loadMiniProgramRuntimeSmokeTest() {
     );
     assert.match(
       editorWxml,
-      /class="trash-icon"[\s\S]*class="trash-lid"[\s\S]*class="trash-body"/,
-      'Editor trash bin should expose a structured iOS ashbin icon instead of a platform glyph'
+      /class="trash-icon"/,
+      'Editor trash bin should expose a vector trash icon'
     );
     assert.doesNotMatch(
       editorWxml,
@@ -1938,16 +1908,17 @@ async function loadMiniProgramRuntimeSmokeTest() {
       {
         type: 'text',
         text: 'rotate crop',
-        x: 68,
-        y: 128,
+        x: 107,
+        y: 141,
         width: 85,
         height: 43,
         fontSize: 14,
         color: '#ffffff',
         fontFamily: 'AmericanTypewriter',
         style: 'normal',
+        rotate: 270,
       },
-      'Rotating while cropping should rescale editable layers like iOS reCalculateStickersFrame'
+      'Rotating while cropping should rotate and rescale editable layers together with the base image'
     );
     assert.deepStrictEqual(
       pageInstances[2].data.cropBox,
@@ -2325,8 +2296,8 @@ async function loadMiniProgramRuntimeSmokeTest() {
     assert.strictEqual(pageInstances[2].data.draft.layers[1].fontSize, 40);
     assert.match(
       pageInstances[2].data.selectedLayerStyle,
-      /width:596rpx;height:146rpx;/,
-      'Changing text size should update the selected frame like iOS textSticker.changeSize(to:)'
+      /width:\d+px;height:\d+px;/,
+      'Changing text size should update the selected frame in dynamic stage px coordinates'
     );
     clearTimeout(pageInstances[2].textHistoryTimer);
     pageInstances[2].textHistoryTimer = null;
@@ -2608,46 +2579,40 @@ async function loadMiniProgramRuntimeSmokeTest() {
     global.wx = previous.wx;
     global.setTimeout = previous.setTimeout;
     global.clearTimeout = previous.clearTimeout;
-    delete require.cache[require.resolve('../app.js')];
-    delete require.cache[require.resolve('../pages/connect/connect.js')];
-    delete require.cache[require.resolve('../pages/printer/printer.js')];
-    delete require.cache[require.resolve('../pages/editor/editor.js')];
+    delete require.cache[require.resolve('../miniprogram/app.js')];
+    delete require.cache[require.resolve('../miniprogram/pages/connect/connect.js')];
+    delete require.cache[require.resolve('../miniprogram/pages/printer/printer.js')];
+    delete require.cache[require.resolve('../miniprogram/pages/editor/editor.js')];
   }
 }
 
-function testRootEntryFilesMirrorMiniprogramEntryFiles() {
-  ['app.json', 'sitemap.json'].forEach((file) => {
+function testSingleAuthoritativeMiniprogramRootWithoutRedundantSymlinks() {
+  ['app.js', 'app.json', 'app.wxss', 'sitemap.json', 'assets', 'pages', 'services', 'utils'].forEach((entry) => {
     assert.strictEqual(
-      fs.readFileSync(path.join(projectRoot, file), 'utf8'),
-      fs.readFileSync(path.join(projectRoot, 'miniprogram', file), 'utf8'),
-      `${file} should mirror miniprogram/${file}`
+      fs.existsSync(path.join(projectRoot, entry)),
+      false,
+      `Redundant root entry ${entry} should be removed in favor of single miniprogram/ root`
     );
   });
 
-  assert.strictEqual(
-    fs.readFileSync(path.join(projectRoot, 'app.js'), 'utf8'),
-    "require('./miniprogram/app.js');\n",
-    'app.js should proxy to the miniprogram app entry'
-  );
-  assert.strictEqual(
-    fs.readFileSync(path.join(projectRoot, 'app.wxss'), 'utf8'),
-    '@import "./miniprogram/app.wxss";\n',
-    'app.wxss should proxy to the miniprogram stylesheet'
-  );
+  ['app.js', 'app.json', 'app.wxss', 'sitemap.json'].forEach((file) => {
+    assert.strictEqual(
+      fs.existsSync(path.join(projectRoot, 'miniprogram', file)),
+      true,
+      `miniprogram/${file} should exist`
+    );
+  });
+
+  const projectConfig = JSON.parse(fs.readFileSync(path.join(projectRoot, 'project.config.json'), 'utf8'));
+  assert.strictEqual(projectConfig.miniprogramRoot, 'miniprogram/');
 }
 
-function testRootCompatibilityDirectoriesPointAtMiniprogram() {
-  [
-    ['assets', 'miniprogram/assets'],
-    ['pages', 'miniprogram/pages'],
-    ['services', 'miniprogram/services'],
-    ['utils', 'miniprogram/utils'],
-  ].forEach(([link, target]) => {
-    const linkPath = path.join(projectRoot, link);
-    const stat = fs.lstatSync(linkPath);
-    assert.strictEqual(stat.isSymbolicLink(), true, `${link} should be a symlink`);
-    assert.strictEqual(fs.readlinkSync(linkPath), target, `${link} should point at ${target}`);
-  });
+function testPrinterAssetOptimizedSize() {
+  const stat = fs.statSync(path.join(projectRoot, 'miniprogram', 'assets', 'images', 'printer.png'));
+  assert.ok(
+    stat.size > 0 && stat.size < 80 * 1024,
+    `printer.png should be optimized below 80 KiB (actual: ${stat.size} bytes)`
+  );
 }
 
 function testDevtoolsProjectUsesPinnedBaseLibrary() {
@@ -2685,12 +2650,12 @@ function testAppJsonPagesHaveRequiredFiles() {
   });
 }
 
-function testAppJsonDeclaresBluetoothPermission() {
+function testAppJsonHasNoNonStandardPermissionScopes() {
   const appJson = JSON.parse(fs.readFileSync(path.join(projectRoot, 'miniprogram', 'app.json'), 'utf8'));
   assert.strictEqual(
-    appJson.permission && appJson.permission['scope.bluetooth'] && appJson.permission['scope.bluetooth'].desc,
-    '搜索和连接MINI打印机蓝牙',
-    'wx.openBluetoothAdapter requires scope.bluetooth, mirroring the iOS Bluetooth usage description'
+    Boolean(appJson.permission && (appJson.permission['scope.bluetooth'] || appJson.permission['scope.camera'])),
+    false,
+    'app.json should not declare non-standard scope.bluetooth/scope.camera permission entries'
   );
 }
 
@@ -2719,7 +2684,7 @@ function testEditorOverlaysShareCanvasPositioningStage() {
   const wxml = fs.readFileSync(path.join(projectRoot, 'miniprogram', 'pages', 'editor', 'editor.wxml'), 'utf8');
   const wxss = fs.readFileSync(path.join(projectRoot, 'miniprogram', 'pages', 'editor', 'editor.wxss'), 'utf8');
 
-  assert.match(wxml, /<view class="canvas-stage" style="\{\{canvasStyle\}\}">/);
+  assert.match(wxml, /<view\s+class="canvas-stage"\s+style="\{\{canvasStyle\}\}"/s);
   assert.ok(
     wxml.indexOf('class="canvas-stage"') < wxml.indexOf('id="editorCanvas"'),
     'Canvas should be inside the positioned stage'
@@ -2787,7 +2752,7 @@ function testDevtoolsScriptsUseAbsoluteProjectPath() {
   assert.match(packageCheckScript, /miniprogram/);
   const structureCheckScript = fs.readFileSync(path.join(projectRoot, 'scripts', 'check-structure.js'), 'utf8');
   assert.match(structureCheckScript, /REQUIRED_FILES/);
-  assert.match(structureCheckScript, /REQUIRED_SYMLINKS/);
+  assert.match(structureCheckScript, /FORBIDDEN_ROOT_DUPLICATES/);
   assert.match(structureCheckScript, /miniprogram\/pages\/connect\/connect\.wxml/);
   const syntaxCheckScript = fs.readFileSync(path.join(projectRoot, 'scripts', 'check-syntax.js'), 'utf8');
   assert.match(syntaxCheckScript, /node --check/);
@@ -3475,7 +3440,7 @@ function testPreviewButtonClassReflectsPreviewState() {
   assert.strictEqual(uiState.previewButtonClass(true), 'active');
 }
 
-function testPrinterPreviewDoesNotShowProcessingHudLikeIOS() {
+function testPrinterPreviewAndPrintUseCustomProgressWithoutNativeLoadingConflict() {
   const source = fs.readFileSync(path.join(projectRoot, 'miniprogram', 'pages', 'printer', 'printer.js'), 'utf8');
   const renderPreview = source.slice(source.indexOf('async renderPreview()'), source.indexOf('async handlePrint()'));
   const handlePrint = source.slice(source.indexOf('async handlePrint()'));
@@ -3483,36 +3448,27 @@ function testPrinterPreviewDoesNotShowProcessingHudLikeIOS() {
   assert.doesNotMatch(
     renderPreview,
     /showLoading|hideLoading/,
-    'iOS preview generation does not show a processing HUD; only print dispatch drives loading state'
+    'Preview generation does not show a blocking native loading HUD'
+  );
+  assert.doesNotMatch(
+    handlePrint,
+    /wx\.showLoading|wx\.hideLoading/,
+    'handlePrint uses the custom progress dock instead of wx.showLoading so Toasts are never swallowed'
   );
   assert.match(
     handlePrint,
-    /wx\.showLoading\(\{\s*title:\s*'下发中'\s*\}\)/,
-    'iOS shows the loading HUD only while dispatching print data'
+    /wx\.showToast\(\{\s*title:\s*'已发送到打印机',\s*icon:\s*'success'\s*\}\)/,
+    'handlePrint should show a completion toast after all print rows succeed'
   );
 }
 
-function testEditorFontOptionsMatchIOSFontChooser() {
-  assert.deepStrictEqual(
-    editorOptions.FONT_FAMILIES.map((font) => font.value),
-    [
-      'AmericanTypewriter',
-      'Avenir-Heavy',
-      'ChalkboardSE-Regular',
-      'ArialMT',
-      'BanglaSangamMN',
-      'Liberator',
-      'Muncie',
-      'Abraham Lincoln',
-      'Airship 27',
-      'Arvil',
-      'Bender',
-      'Blanch',
-      'Cubano',
-      'Franchise',
-      'Geared Slab',
-    ]
-  );
+function testEditorFontOptionsProvideOfflineDistinctTypographyStyles() {
+  assert.ok(editorOptions.FONT_FAMILIES.length >= 8, 'Editor should expose curated offline typography presets');
+  editorOptions.FONT_FAMILIES.forEach((font) => {
+    assert.ok(font.value && font.name && font.fontFamily && font.previewStyle);
+  });
+  const families = new Set(editorOptions.FONT_FAMILIES.map((f) => `${f.fontFamily}|${f.fontWeight}|${f.fontStyle}|${f.letterSpacing}`));
+  assert.strictEqual(families.size, editorOptions.FONT_FAMILIES.length, 'Every typography preset should render visually distinct styling');
   assert.deepStrictEqual(editorOptions.FONT_SIZE_RANGE, {
     min: 10,
     max: 100,
@@ -3903,7 +3859,7 @@ async function testBleConnectMarksFailedWhenAdapterIsOffLikeIOS() {
   );
 }
 
-function testBleDiscoveryIgnoresDuplicateDevicesLikeIOS() {
+function testBleDiscoveryPinsTargetDevicesAndSortsByDistance() {
   const previousWx = global.wx;
   global.wx = {
     getStorageSync() {
@@ -3915,18 +3871,20 @@ function testBleDiscoveryIgnoresDuplicateDevicesLikeIOS() {
   try {
     const service = new BluetoothPrinterService();
     service.addDevice({ deviceId: 'other', name: 'Other', RSSI: -40 });
-    service.addDevice({ deviceId: 'mini', name: protocol.DEVICE_NAME, RSSI: -80 });
+    service.addDevice({ deviceId: 'mini-far', name: protocol.DEVICE_NAME, RSSI: -80 });
     service.addDevice({ deviceId: 'nearer', name: 'Nearer', RSSI: -30 });
+    service.addDevice({ deviceId: 'mini-near', name: protocol.DEVICE_NAME, RSSI: -55 });
     service.addDevice({ deviceId: 'other', name: 'Other renamed', RSSI: -90 });
 
     assert.deepStrictEqual(
       service.devices.map((device) => ({ id: device.deviceId, name: device.name })),
       [
+        { id: 'mini-near', name: protocol.DEVICE_NAME },
+        { id: 'mini-far', name: protocol.DEVICE_NAME },
         { id: 'nearer', name: 'Nearer' },
-        { id: 'mini', name: protocol.DEVICE_NAME },
         { id: 'other', name: 'Other' },
       ],
-      'BLE discovery should use iOS insertion semantics: target-name devices insert at 0 when found, later closer devices can still insert ahead of that target, and duplicates are ignored'
+      'BLE discovery should always pin target Mini-Printer devices at top sorted by ascending distance, followed by non-target devices sorted by ascending distance, ignoring duplicates'
     );
   } finally {
     global.wx = previousWx;
@@ -4444,6 +4402,13 @@ async function testBleDisconnectClearsLocalStateEvenWhenCloseFails() {
 async function testMosaicRendersBeforeOverlayLayersLikeIOS() {
   const previousWx = global.wx;
   const operations = [];
+  class StrictMockImageData {
+    constructor(width, height, data) {
+      this.width = width;
+      this.height = height;
+      this.data = data || new Uint8ClampedArray(width * height * 4);
+    }
+  }
   const context = {
     fillStyle: '',
     globalAlpha: 1,
@@ -4459,19 +4424,26 @@ async function testMosaicRendersBeforeOverlayLayersLikeIOS() {
     beginPath() { operations.push('beginPath'); },
     moveTo() { operations.push('moveTo'); },
     lineTo() { operations.push('lineTo'); },
+    arc() { operations.push('arc'); },
     quadraticCurveTo() { operations.push('quadraticCurveTo'); },
     fill() { operations.push('fill'); },
     stroke() { operations.push('stroke'); },
     fillText() { operations.push('fillText'); },
+    measureText(str) { return { width: String(str || '').length * 10 }; },
+    createImageData(width, height) {
+      operations.push('createImageData');
+      return new StrictMockImageData(width, height);
+    },
     getImageData(x, y, width, height) {
       operations.push('getImageData');
-      return {
-        width,
-        height,
-        data: new Uint8ClampedArray(width * height * 4).fill(180),
-      };
+      return new StrictMockImageData(width, height, new Uint8ClampedArray(width * height * 4).fill(180));
     },
-    putImageData() { operations.push('putImageData'); },
+    putImageData(imageData) {
+      if (!(imageData instanceof StrictMockImageData)) {
+        throw new TypeError("Failed to execute 'putImageData' on 'CanvasRenderingContext2D': parameter 1 is not of type 'ImageData'.");
+      }
+      operations.push('putImageData');
+    },
   };
   const canvas = {
     width: 0,
@@ -5088,6 +5060,11 @@ function testBleTimeoutKeepsLastPrinterInfoLikeIOS() {
 
     timers[0].fn();
     assert.strictEqual(service.connectionStatus, 'timedOut');
+    assert.deepStrictEqual(
+      service.info,
+      protocol.ERROR_INFO,
+      'BLE heartbeat timeout must reset printer info to ERROR_INFO so UI reflects disconnected state'
+    );
     service.handleNotify({
       deviceId: 'device-1',
       value: new Uint8Array([66, 24, 1, 0]).buffer,
@@ -5259,12 +5236,210 @@ async function testBleWriteFailureStillAdvancesLikeIOSTimeoutWait() {
   );
 }
 
+async function testNativeImageDataRequiredForPreviewAndMosaic() {
+  const previousWx = global.wx;
+  class NativeImageData {
+    constructor(width, height, data) {
+      this.width = width;
+      this.height = height;
+      this.data = data || new Uint8ClampedArray(width * height * 4);
+    }
+  }
+  let putCount = 0;
+  const ctx = {
+    fillStyle: '', strokeStyle: '', lineCap: '', lineJoin: '', lineWidth: 0, globalAlpha: 1, font: '', textAlign: '', textBaseline: '',
+    save() {}, restore() {}, fillRect() {}, translate() {}, rotate() {}, drawImage() {},
+    beginPath() {}, moveTo() {}, lineTo() {}, arc() {}, quadraticCurveTo() {}, fill() {}, stroke() {}, fillText() {},
+    measureText(s) { return { width: String(s || '').length * 8 }; },
+    createImageData(w, h) { return new NativeImageData(w, h); },
+    getImageData(x, y, w, h) { return new NativeImageData(w, h, new Uint8ClampedArray(w * h * 4).fill(140)); },
+    putImageData(imgData) {
+      if (!(imgData instanceof NativeImageData)) {
+        throw new TypeError("Failed to execute 'putImageData' on 'CanvasRenderingContext2D': parameter 1 is not of type 'ImageData'.");
+      }
+      putCount += 1;
+    },
+  };
+  const canvas = {
+    width: 0,
+    height: 0,
+    getContext() { return ctx; },
+    createImageData(w, h) { return new NativeImageData(w, h); },
+    createImage() {
+      return {
+        set src(v) { this._src = v; if (this.onload) this.onload(); },
+        get src() { return this._src; },
+      };
+    },
+  };
+  global.wx = {
+    createSelectorQuery() {
+      const q = { in() { return q; }, select() { return q; }, fields() { return q; }, exec(cb) { cb([{ node: canvas, width: 384, height: 10 }]); } };
+      return q;
+    },
+    getImageInfo(opts) { opts.success({ width: 384, height: 10 }); },
+    canvasToTempFilePath(opts) { opts.success({ tempFilePath: '/tmp/preview-strict.png' }); },
+  };
+  try {
+    const preview = await canvasUtils.createPreview({}, '#workCanvas', '/tmp/src.png', {
+      mode: '高效',
+      threshold: 127,
+      isTextMode: false,
+      layers: [{ type: 'mosaic', width: 25, points: [{ x: 10, y: 5 }, { x: 40, y: 5 }] }],
+    });
+    assert.strictEqual(preview.rows.length, 10);
+    assert.ok(putCount >= 2, 'Both mosaic and thermal preview putImageData must pass genuine native ImageData');
+    assert.throws(
+      () => ctx.putImageData({ width: 2, height: 2, data: new Uint8ClampedArray(16) }, 0, 0),
+      TypeError,
+      'Strict stub must reject plain objects passed to putImageData'
+    );
+  } finally {
+    global.wx = previousWx;
+  }
+}
+
+async function testUltraTallImageSlicedPreviewPreservesAspectRatio() {
+  const previousWx = global.wx;
+  class NativeImageData {
+    constructor(width, height, data) {
+      this.width = width;
+      this.height = height;
+      this.data = data || new Uint8ClampedArray(width * height * 4);
+    }
+  }
+  const canvasHeights = [];
+  const ctx = {
+    fillStyle: '', strokeStyle: '', lineCap: '', lineJoin: '', lineWidth: 0, globalAlpha: 1, font: '', textAlign: '', textBaseline: '',
+    save() {}, restore() {}, fillRect() {}, translate() {}, rotate() {}, drawImage() {},
+    beginPath() {}, moveTo() {}, lineTo() {}, arc() {}, quadraticCurveTo() {}, fill() {}, stroke() {}, fillText() {},
+    createImageData(w, h) { return new NativeImageData(w, h); },
+    getImageData(x, y, w, h) { return new NativeImageData(w, h, new Uint8ClampedArray(w * h * 4).fill(120)); },
+    putImageData(imgData) {
+      if (!(imgData instanceof NativeImageData)) throw new TypeError('Expected NativeImageData');
+    },
+  };
+  const canvas = {
+    _w: 0,
+    _h: 0,
+    get width() { return this._w; },
+    set width(v) { this._w = v; },
+    get height() { return this._h; },
+    set height(v) { this._h = v; canvasHeights.push(v); },
+    getContext() { return ctx; },
+    createImage() {
+      return {
+        set src(v) { this._src = v; if (this.onload) this.onload(); },
+        get src() { return this._src; },
+      };
+    },
+  };
+  global.wx = {
+    createSelectorQuery() {
+      const q = { in() { return q; }, select() { return q; }, fields() { return q; }, exec(cb) { cb([{ node: canvas, width: 384, height: 2400 }]); } };
+      return q;
+    },
+    getImageInfo(opts) { opts.success({ width: 384, height: 3000 }); },
+    canvasToTempFilePath(opts) { opts.success({ tempFilePath: '/tmp/tall-preview.png' }); },
+  };
+  try {
+    const result = await canvasUtils.createPreview({}, '#workCanvas', '/tmp/tall.png', {
+      mode: '高效',
+      threshold: 127,
+      isTextMode: false,
+    });
+    assert.strictEqual(result.width, 384);
+    assert.strictEqual(result.height, 3000, 'Ultra-tall image should keep exact proportional height without vertical squashing');
+    assert.strictEqual(result.rows.length, 3000, 'Packed thermal rows should match full proportional height');
+    assert.ok(canvasHeights.every((h) => h <= canvasUtils.MAX_PRINT_HEIGHT), 'Every slice render must stay within MAX_PRINT_HEIGHT');
+    assert.ok(canvasHeights.includes(2400) && canvasHeights.includes(600), '3000px tall image should render in 2400px + 600px slices');
+  } finally {
+    global.wx = previousWx;
+  }
+}
+
+function testRotateLayerCCW90AndFitStageMetrics() {
+  const drawLayer = { type: 'draw', width: 5, points: [{ x: 384, y: 0 }, { x: 0, y: 512 }] };
+  const scale = 384 / 512;
+  const rotatedDraw = geometry.rotateLayerCCW90(drawLayer, 384, 512, scale);
+  assert.deepStrictEqual(rotatedDraw.points, [
+    { x: 0, y: 0 },
+    { x: 384, y: 288 },
+  ]);
+
+  let box = { type: 'sticker', x: 50, y: 100, width: 80, height: 40, rotate: 0 };
+  box = geometry.rotateLayerCCW90(box, 384, 384, 1);
+  assert.strictEqual(box.rotate, 270);
+  // 4x CCW rotations return to original angle
+  for (let i = 0; i < 3; i += 1) {
+    box = geometry.rotateLayerCCW90(box, 384, 384, 1);
+  }
+  assert.strictEqual(box.rotate, 0);
+
+  // 9:16 portrait image inside 374x473 wrap must fit completely inside wrap bounds
+  const stage = geometry.fitStageMetrics(384, 683, 374, 473);
+  assert.ok(stage.stageWidthPx <= 374, `stageWidthPx ${stage.stageWidthPx} should fit <= 374`);
+  assert.ok(stage.stageHeightPx <= 473, `stageHeightPx ${stage.stageHeightPx} should fit <= 473`);
+}
+
+async function testSinglePointDrawRendersDotAndBleRejectsUnwritableWrites() {
+  const previousWx = global.wx;
+  const ops = [];
+  const ctx = {
+    fillStyle: '', strokeStyle: '', lineCap: '', lineJoin: '', lineWidth: 0, globalAlpha: 1,
+    save() {}, restore() {}, fillRect() {}, drawImage() {},
+    beginPath() { ops.push('beginPath'); },
+    arc() { ops.push('arc'); },
+    fill() { ops.push('fill'); },
+    stroke() { ops.push('stroke'); },
+    getImageData(x, y, w, h) { return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }; },
+    putImageData() {},
+  };
+  const canvas = {
+    width: 0, height: 0,
+    getContext() { return ctx; },
+    createImage() {
+      return { set src(v) { this._src = v; if (this.onload) this.onload(); }, get src() { return this._src; } };
+    },
+  };
+  global.wx = {
+    getStorageSync() { return 'ESP32'; },
+    setStorageSync() {},
+    createSelectorQuery() {
+      const q = { in() { return q; }, select() { return q; }, fields() { return q; }, exec(cb) { cb([{ node: canvas, width: 384, height: 100 }]); } };
+      return q;
+    },
+    getImageInfo(opts) { opts.success({ width: 384, height: 100 }); },
+  };
+  try {
+    await canvasUtils.drawImageToCanvas({}, '#editorCanvas', '/tmp/src.png', {
+      width: 384,
+      layers: [{ type: 'draw', color: '#f95051', width: 6, points: [{ x: 100, y: 50 }] }],
+    });
+    assert.ok(ops.includes('arc') && ops.includes('fill'), 'Single-point draw layer should render a circular dot via arc + fill');
+
+    const service = new BluetoothPrinterService();
+    await assert.rejects(
+      () => service.sendDensity('高'),
+      (err) => err && err.code === protocol.BLE_DISCONNECTED_CODE,
+      'sendDensity must throw BLE_DISCONNECTED when not writable'
+    );
+    await assert.rejects(
+      () => service.sendRows([new Uint8Array(48)]),
+      (err) => err && err.code === protocol.BLE_DISCONNECTED_CODE,
+      'sendRows must throw BLE_DISCONNECTED when not writable instead of silently sending 0 bytes'
+    );
+  } finally {
+    global.wx = previousWx;
+  }
+}
+
 const tests = [
-  testRootEntryFilesMirrorMiniprogramEntryFiles,
-  testRootCompatibilityDirectoriesPointAtMiniprogram,
+  testSingleAuthoritativeMiniprogramRootWithoutRedundantSymlinks,
+  testPrinterAssetOptimizedSize,
   testDevtoolsProjectUsesPinnedBaseLibrary,
   testAppJsonPagesHaveRequiredFiles,
-  testAppJsonDeclaresBluetoothPermission,
+  testAppJsonHasNoNonStandardPermissionScopes,
   testAppJsonDoesNotDeclareUnusedAlbumWritePermission,
   testEditorOverlaysShareCanvasPositioningStage,
   testDevtoolsScriptsUseAbsoluteProjectPath,
@@ -5308,8 +5483,8 @@ const tests = [
   testPrinterStatusIconsMatchIOSStatusSemantics,
   testPrinterBlinkingStatusUsesIOSGreenColor,
   testPreviewButtonClassReflectsPreviewState,
-  testPrinterPreviewDoesNotShowProcessingHudLikeIOS,
-  testEditorFontOptionsMatchIOSFontChooser,
+  testPrinterPreviewAndPrintUseCustomProgressWithoutNativeLoadingConflict,
+  testEditorFontOptionsProvideOfflineDistinctTypographyStyles,
   testEditorDefaultColorsMatchIOSConfiguration,
   testEditorStrokeWidthsMatchIOSConfiguration,
   testEditorBlankImageSizeMatchesIOSGeometry,
@@ -5325,7 +5500,7 @@ const tests = [
   testBleSearchWhileDiscoveringKeepsCountdownLikeIOS,
   testBleSearchShowsZeroSecondBeforeStoppingLikeIOS,
   testBleConnectMarksFailedWhenAdapterIsOffLikeIOS,
-  testBleDiscoveryIgnoresDuplicateDevicesLikeIOS,
+  testBleDiscoveryPinsTargetDevicesAndSortsByDistance,
   testBleConnectPublishesConnectedBeforeServiceDiscoveryLikeIOS,
   testBleConnectMissingServiceWaitsForTimeoutLikeIOS,
   testBleConnectBindsNotifyEvenWithoutWriteCharacteristicLikeIOS,
@@ -5357,6 +5532,10 @@ const tests = [
   testPointInLayerBoundsHonorsRotation,
   testLayerSelectionStyleMatchesCanvasScale,
   testCanvasDisplayMetricsKeepsAspectRatio,
+  testNativeImageDataRequiredForPreviewAndMosaic,
+  testUltraTallImageSlicedPreviewPreservesAspectRatio,
+  testRotateLayerCCW90AndFitStageMetrics,
+  testSinglePointDrawRendersDotAndBleRejectsUnwritableWrites,
 ];
 
 (async () => {
