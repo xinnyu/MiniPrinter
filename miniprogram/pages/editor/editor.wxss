@@ -117,7 +117,7 @@
 
 .history-arrow {
   position: absolute;
-  top: 13rpx;
+  top: 12rpx;
   width: 0;
   height: 0;
   border-top: 7rpx solid transparent;
@@ -152,6 +152,7 @@
 .canvas-wrap {
   flex: 1;
   min-height: 0;
+  background: #121211;
   display: flex;
   align-items: center;
   justify-content: center;

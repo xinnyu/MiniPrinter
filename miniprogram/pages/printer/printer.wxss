@@ -182,7 +182,8 @@
 
 .temperature-icon {
   width: 8rpx;
-  height: 24rpx;
+  height: 20rpx;
+  margin-bottom: 4rpx;
   border: 3rpx solid currentColor;
   border-radius: 8rpx;
 }
@@ -191,8 +192,8 @@
   position: absolute;
   left: -5rpx;
   bottom: -6rpx;
-  width: 16rpx;
-  height: 16rpx;
+  width: 14rpx;
+  height: 14rpx;
   border-radius: 50%;
   background: currentColor;
 }
