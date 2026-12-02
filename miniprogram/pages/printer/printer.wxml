@@ -1,0 +1,107 @@
+<view class="page printer-page">
+  <view class="status-bar">
+    <view
+      wx:for="{{statusItems}}"
+      wx:key="key"
+      class="status-item {{item.status}}"
+      data-key="{{item.key}}"
+      bindtap="handleStatusTap"
+    >
+      <text>{{item.label}}</text>
+      <text class="status-icon">
+        <text class="status-mark"></text>
+        <text class="status-dot"></text>
+        <text class="status-cross"></text>
+      </text>
+    </view>
+    <view class="metric">
+      <text class="metric-icon battery-icon"><text class="battery-fill"></text><text class="battery-cap"></text></text>
+      {{info.battery}}%
+    </view>
+    <view class="metric">
+      <text class="metric-icon temperature-icon"><text class="temperature-bulb"></text></text>
+      {{info.temperature}}°C
+    </view>
+  </view>
+
+  <view class="image-stage">
+    <movable-area wx:if="{{displayImagePath}}" class="zoom-area">
+      <movable-view
+        class="zoom-view"
+        direction="all"
+        inertia
+        scale
+        scale-min="1"
+        scale-max="5"
+        scale-value="{{imageScale}}"
+        bindtap="openEditor"
+      >
+        <image
+          class="selected-image"
+          src="{{displayImagePath}}"
+          mode="aspectFit"
+        />
+      </movable-view>
+    </movable-area>
+    <text wx:else class="placeholder">请选择或拍摄一张图片</text>
+    <button class="add-button" bindtap="showImageActions">
+      <text class="add-button-icon photo-stack-icon">
+        <text class="photo-back"></text>
+        <text class="photo-front">
+          <text class="photo-sun"></text>
+          <text class="photo-mountain"></text>
+        </text>
+      </text>
+    </button>
+  </view>
+
+  <view class="toolbar">
+    <view class="toolbar-top">
+      <view class="text-mode-toggle" bindtap="toggleTextMode">
+        <text>文本模式</text>
+        <text class="text-mode-icon {{isTextMode ? 'checked' : ''}}">
+          <text class="text-mode-check"></text>
+        </text>
+      </view>
+      <slider
+        wx:if="{{isPreview}}"
+        class="threshold-slider"
+        min="0"
+        max="240"
+        step="1"
+        value="{{threshold}}"
+        bindchanging="changeThresholdChanging"
+        bindchange="changeThreshold"
+      />
+      <text wx:if="{{isPreview}}" class="threshold-value">{{threshold}}</text>
+    </view>
+
+    <view class="toolbar-bottom">
+      <button class="tool-pill" bindtap="showModeMenu">
+        <text>{{modeSelection}}</text>
+        <text class="tool-pill-icon slider-icon">
+          <text class="slider-line line-one"><text class="slider-knob"></text></text>
+          <text class="slider-line line-two"><text class="slider-knob"></text></text>
+          <text class="slider-line line-three"><text class="slider-knob"></text></text>
+        </text>
+      </button>
+      <button class="tool-pill" bindtap="showDensityMenu">
+        <text>密度</text>
+        <text class="tool-pill-icon slider-icon">
+          <text class="slider-line line-one"><text class="slider-knob"></text></text>
+          <text class="slider-line line-two"><text class="slider-knob"></text></text>
+          <text class="slider-line line-three"><text class="slider-knob"></text></text>
+        </text>
+      </button>
+      <view class="toolbar-spacer"></view>
+      <button class="icon-button {{previewButtonClass}}" bindtap="handlePreview">
+        <text class="toolbar-icon preview-icon"><text class="preview-pupil"></text></text>
+      </button>
+      <button class="icon-button" bindtap="handlePrint">
+        <text class="toolbar-icon print-icon"><text class="print-top"></text><text class="print-paper"></text></text>
+      </button>
+    </view>
+  </view>
+
+  <canvas type="2d" id="workCanvas" class="work-canvas"></canvas>
+</view>

@@ -1,0 +1,148 @@
+.connect-page {
+  display: flex;
+  flex-direction: column;
+  gap: 28rpx;
+}
+
+.header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 70rpx 0 28rpx;
+}
+
+.printer-logo {
+  margin-top: 18rpx;
+  width: 160rpx;
+  height: 160rpx;
+}
+
+.title {
+  font-size: 44rpx;
+  font-weight: 600;
+}
+
+.subtitle {
+  margin-top: 10rpx;
+  color: #7c3aed;
+  font-size: 28rpx;
+  font-weight: 500;
+}
+
+.device-list {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+  min-height: 420rpx;
+}
+
+.device-row {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 16rpx;
+  background: #ffffff;
+  padding: 24rpx 28rpx;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-shadow: 0 10rpx 28rpx rgba(15, 23, 42, 0.06);
+}
+
+.device-name {
+  color: #111827;
+  font-weight: 500;
+}
+
+.device-distance {
+  color: #6b7280;
+  font-size: 24rpx;
+}
+
+.footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22rpx;
+  padding-bottom: 38rpx;
+}
+
+.chip-picker {
+  border-radius: 16rpx;
+  background: #eef1f6;
+  color: #4b5563;
+  font-size: 32rpx;
+  padding: 14rpx 24rpx;
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+}
+
+.chip-picker-icon {
+  position: relative;
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 30rpx;
+  height: 30rpx;
+  color: currentColor;
+}
+
+.chip-picker-gear {
+  border: 4rpx solid currentColor;
+  border-radius: 50%;
+}
+
+.gear-core {
+  position: absolute;
+  left: 8rpx;
+  top: 8rpx;
+  width: 8rpx;
+  height: 8rpx;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.gear-tooth {
+  position: absolute;
+  width: 8rpx;
+  height: 8rpx;
+  border-radius: 2rpx;
+  background: currentColor;
+}
+
+.tooth-top {
+  left: 11rpx;
+  top: -8rpx;
+}
+
+.tooth-right {
+  right: -8rpx;
+  top: 11rpx;
+}
+
+.tooth-bottom {
+  left: 11rpx;
+  bottom: -8rpx;
+}
+
+.tooth-left {
+  left: -8rpx;
+  top: 11rpx;
+}
+
+.chip-picker-text {
+  line-height: 1;
+}
+
+.search-button {
+  min-width: 280rpx;
+}
+
+.search-button.pulse {
+  animation: searchPulse 1s ease-in-out infinite;
+}
+
+@keyframes searchPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.1); }
+}

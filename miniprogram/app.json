@@ -1,0 +1,22 @@
+{
+  "pages": [
+    "pages/connect/connect",
+    "pages/printer/printer",
+    "pages/editor/editor"
+  ],
+  "window": {
+    "navigationBarTitleText": "迷你打印机",
+    "navigationBarBackgroundColor": "#ffffff",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#f6f7fb"
+  },
+  "permission": {
+    "scope.bluetooth": {
+      "desc": "搜索和连接MINI打印机蓝牙"
+    },
+    "scope.camera": {
+      "desc": "拍摄照片用于打印"
+    }
+  },
+  "sitemapLocation": "sitemap.json"
+}

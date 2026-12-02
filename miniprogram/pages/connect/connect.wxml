@@ -1,0 +1,36 @@
+<view class="page connect-page">
+  <view class="header">
+    <text class="title">MINI 打印机</text>
+    <image class="printer-logo" src="/assets/images/printer.png" mode="aspectFit" />
+    <text class="subtitle">小智&阿奇联合教学</text>
+  </view>
+
+  <scroll-view class="device-list" scroll-y>
+    <button
+      wx:for="{{devices}}"
+      wx:key="deviceId"
+      class="device-row"
+      bindtap="connectDevice"
+      data-index="{{index}}"
+    >
+      <text class="device-name">{{item.name || '未知设备'}}</text>
+      <text class="device-distance">{{item.distanceText}}</text>
+    </button>
+  </scroll-view>
+
+  <view class="footer">
+    <button class="chip-picker" bindtap="showDeviceTypeMenu">
+      <text class="chip-picker-icon chip-picker-gear">
+        <text class="gear-core"></text>
+        <text class="gear-tooth tooth-top"></text>
+        <text class="gear-tooth tooth-right"></text>
+        <text class="gear-tooth tooth-bottom"></text>
+        <text class="gear-tooth tooth-left"></text>
+      </text>
+      <text class="chip-picker-text">芯片类型: {{deviceType}}</text>
+    </button>
+    <button class="primary-button search-button {{searchButtonPulseClass}}" disabled="{{searchButtonDisabled}}" bindtap="searchDevices">
+      {{searchButtonText}}
+    </button>
+  </view>
+</view>

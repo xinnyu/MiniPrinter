@@ -1,0 +1,18 @@
+{
+  "name": "mini-printer",
+  "private": true,
+  "scripts": {
+    "verify": "node scripts/verify.js",
+    "verify:local": "node scripts/verify.js --local",
+    "check:json": "node scripts/check-json.js",
+    "check:syntax": "node scripts/check-syntax.js",
+    "check:structure": "node scripts/check-structure.js",
+    "check:package": "node scripts/check-package.js",
+    "test": "node tests/protocol-image.test.js && node tests/devtools-config.test.js",
+    "devtools:sync-config": "node scripts/sync-devtools-config.js",
+    "devtools:islogin": "node scripts/run-devtools.js islogin --project \"$PWD\"",
+    "devtools:open": "node scripts/sync-devtools-config.js && node scripts/run-devtools.js open --project \"$PWD\"",
+    "devtools:preview": "node scripts/run-devtools-with-appid.js preview --project \"$PWD\" --qr-format terminal",
+    "devtools:upload": "node scripts/run-devtools-with-appid.js upload --project \"$PWD\" --version \"${UPLOAD_VERSION:-0.1.0}\" --desc \"${UPLOAD_DESC:-MiniPrinter mini program}\""
+  }
+}

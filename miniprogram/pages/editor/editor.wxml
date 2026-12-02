@@ -1,0 +1,247 @@
+<view class="editor-page">
+  <view class="topbar" wx:if="{{showTopTools}}">
+    <button class="top-button icon-top-button" bindtap="cancel">
+      <text class="topbar-icon retake-icon">
+        <text class="retake-arrow"></text>
+      </text>
+    </button>
+    <view class="history" wx:if="{{activeTool === 'draw' || activeTool === 'mosaic'}}">
+      <button class="round-button" bindtap="undo" disabled="{{pathUndoDisabled}}">
+        <text class="topbar-icon undo-icon">
+          <text class="history-arrow"></text>
+        </text>
+      </button>
+      <button class="round-button" bindtap="redo" disabled="{{pathRedoDisabled}}">
+        <text class="topbar-icon redo-icon">
+          <text class="history-arrow"></text>
+        </text>
+      </button>
+    </view>
+    <button class="done-button" bindtap="finish">完成</button>
+  </view>
+
+  <view class="canvas-wrap">
+    <view class="canvas-stage" style="{{canvasStyle}}">
+      <canvas
+        type="2d"
+        id="editorCanvas"
+        class="editor-canvas"
+        bindtouchstart="touchStart"
+        bindtouchmove="touchMove"
+        bindtouchend="touchEnd"
+      ></canvas>
+      <view wx:if="{{activeTool === 'crop'}}" class="crop-mask" style="{{cropMaskStyle}}">
+        <view
+          class="crop-box"
+          style="{{cropBoxStyle}}"
+          bindtouchstart="cropTouchStart"
+          bindtouchmove="cropTouchMove"
+          bindtouchend="cropTouchEnd"
+        >
+          <view class="crop-edge top" catchtouchstart="cropHandleTouchStart" catchtouchmove="cropHandleTouchMove" catchtouchend="cropTouchEnd" data-edge="top"></view>
+          <view class="crop-edge right" catchtouchstart="cropHandleTouchStart" catchtouchmove="cropHandleTouchMove" catchtouchend="cropTouchEnd" data-edge="right"></view>
+          <view class="crop-edge bottom" catchtouchstart="cropHandleTouchStart" catchtouchmove="cropHandleTouchMove" catchtouchend="cropTouchEnd" data-edge="bottom"></view>
+          <view class="crop-edge left" catchtouchstart="cropHandleTouchStart" catchtouchmove="cropHandleTouchMove" catchtouchend="cropTouchEnd" data-edge="left"></view>
+          <view class="crop-corner lt" catchtouchstart="cropHandleTouchStart" catchtouchmove="cropHandleTouchMove" catchtouchend="cropTouchEnd" data-edge="topLeft"></view>
+          <view class="crop-corner rt" catchtouchstart="cropHandleTouchStart" catchtouchmove="cropHandleTouchMove" catchtouchend="cropTouchEnd" data-edge="topRight"></view>
+          <view class="crop-corner lb" catchtouchstart="cropHandleTouchStart" catchtouchmove="cropHandleTouchMove" catchtouchend="cropTouchEnd" data-edge="bottomLeft"></view>
+          <view class="crop-corner rb" catchtouchstart="cropHandleTouchStart" catchtouchmove="cropHandleTouchMove" catchtouchend="cropTouchEnd" data-edge="bottomRight"></view>
+        </view>
+      </view>
+      <view wx:if="{{showTrashBin}}" class="trash-bin {{trashBinActive ? 'active' : ''}}" style="{{trashBinStyle}}">
+        <text class="trash-icon">
+          <text class="trash-lid"></text>
+          <text class="trash-body">
+            <text class="trash-rib rib-left"></text>
+            <text class="trash-rib rib-right"></text>
+          </text>
+        </text>
+      </view>
+      <view wx:if="{{selectedLayerStyle}}" class="selected-layer-frame" style="{{selectedLayerStyle}}"></view>
+    </view>
+  </view>
+
+  <view class="adjust-panel" wx:if="{{activeTool === 'adjust'}}">
+    <scroll-view class="adjust-strip" scroll-x wx:if="{{activeTool === 'adjust'}}">
+      <button
+        wx:for="{{adjustTools}}"
+        wx:key="value"
+        class="adjust-option {{selectedAdjustTool === item.value ? 'selected' : ''}}"
+        data-adjust="{{item.value}}"
+        bindtap="selectAdjustTool"
+      >
+        <text class="adjust-tool-icon adjust-icon-{{item.value}}">
+          <text class="adjust-icon-line line-a"></text>
+          <text class="adjust-icon-line line-b"></text>
+          <text class="adjust-icon-line line-c"></text>
+          <text class="adjust-icon-dot dot-a"></text>
+          <text class="adjust-icon-dot dot-b"></text>
+        </text>
+        <text class="adjust-tool-label">{{item.label}}</text>
+      </button>
+    </scroll-view>
+    <view class="adjust-slider-row">
+      <slider class="adjust-slider" min="-100" max="100" step="1" value="{{adjustValue}}" bindchanging="changeAdjustValue" bindchange="changeAdjustValue" />
+      <text class="adjust-value">{{adjustValue}}</text>
+    </view>
+  </view>
+
+  <scroll-view class="option-strip" scroll-x wx:if="{{activeTool === 'draw'}}">
+    <button
+      wx:for="{{colors}}"
+      wx:key="*this"
+      class="color-dot {{drawColor === item ? 'selected' : ''}}"
+      style="background: {{item}}"
+      data-color="{{item}}"
+      bindtap="selectDrawColor"
+    ></button>
+  </scroll-view>
+
+  <view class="sticker-panel-mask" wx:if="{{showStickerPanel}}" bindtap="hideStickerPanel"></view>
+  <view class="sticker-panel {{showStickerPanel ? 'visible' : ''}}">
+    <view class="sticker-panel-header">
+      <text>贴纸</text>
+      <button class="panel-close-button" bindtap="hideStickerPanel">
+        <text class="panel-close-icon sticker-panel-close">
+          <text class="panel-close-line line-a"></text>
+          <text class="panel-close-line line-b"></text>
+        </text>
+      </button>
+    </view>
+    <scroll-view class="sticker-panel-body" scroll-y>
+      <image
+        wx:for="{{stickers}}"
+        wx:key="*this"
+        class="sticker-panel-item"
+        src="{{item}}"
+        mode="aspectFit"
+        data-src="{{item}}"
+        bindtap="addSticker"
+      />
+    </scroll-view>
+  </view>
+
+  <scroll-view class="option-strip filter-strip" scroll-x wx:if="{{activeTool === 'filter'}}">
+    <button
+      wx:for="{{filters}}"
+      wx:key="*this"
+      class="filter-option {{draft.filter === item ? 'selected' : ''}}"
+      data-filter="{{item}}"
+      bindtap="selectFilter"
+    >{{item || 'Normal'}}</button>
+  </scroll-view>
+
+  <view class="text-panel" wx:if="{{activeTool === 'text'}}">
+    <view class="text-panel-row">
+      <text class="panel-label">颜色</text>
+      <scroll-view class="text-color-strip" scroll-x>
+        <button
+          wx:for="{{colors}}"
+          wx:key="*this"
+          class="color-dot compact {{textColor === item ? 'selected' : ''}}"
+          style="background: {{item}}"
+          data-color="{{item}}"
+          bindtap="selectTextColor"
+        ></button>
+      </scroll-view>
+    </view>
+    <view class="text-panel-row">
+      <button class="filter-option" bindtap="editSelectedTextContent">内容</button>
+      <button class="filter-option" bindtap="showFontPanel">{{textFontFamily}}</button>
+      <button class="filter-option {{textStyle === 'bg' ? 'selected' : ''}}" bindtap="toggleTextStyle">背景</button>
+    </view>
+  </view>
+
+  <view class="font-panel-mask" wx:if="{{showFontPanel}}" bindtap="hideFontPanel"></view>
+  <view class="font-panel {{showFontPanel ? 'visible' : ''}}">
+    <view class="font-panel-header">
+      <text>字体</text>
+      <button class="panel-close-button" bindtap="hideFontPanel">
+        <text class="panel-close-icon font-panel-close">
+          <text class="panel-close-line line-a"></text>
+          <text class="panel-close-line line-b"></text>
+        </text>
+      </button>
+    </view>
+    <view class="font-panel-row text-style-row">
+      <text class="panel-label">颜色</text>
+      <scroll-view class="text-color-strip" scroll-x>
+        <button
+          wx:for="{{colors}}"
+          wx:key="*this"
+          class="color-dot compact {{textColor === item ? 'selected' : ''}}"
+          style="background: {{item}}"
+          data-color="{{item}}"
+          bindtap="selectTextColor"
+        ></button>
+      </scroll-view>
+      <button class="filter-option {{textStyle === 'bg' ? 'selected' : ''}}" bindtap="toggleTextStyle">背景</button>
+    </view>
+    <view class="font-panel-row">
+      <text class="panel-label">字号</text>
+      <slider class="font-slider" min="{{textFontSizeMin}}" max="{{textFontSizeMax}}" step="1" value="{{textFontSize}}" bindchanging="changeTextFontSize" bindchange="changeTextFontSize" />
+      <text class="font-value">{{textFontSize}}</text>
+    </view>
+    <scroll-view class="font-panel-body" scroll-y>
+      <button
+        wx:for="{{fontFamilies}}"
+        wx:key="name"
+        class="filter-option font-panel-item {{textFontFamily === item.value ? 'selected' : ''}}"
+        data-font="{{item.value}}"
+        bindtap="selectTextFont"
+      >{{item.name}}</button>
+    </scroll-view>
+  </view>
+
+  <view class="crop-panel" wx:if="{{activeTool === 'crop'}}">
+    <scroll-view class="crop-ratio-strip" scroll-x>
+      <button
+        wx:for="{{cropRatios}}"
+        wx:key="value"
+        class="filter-option {{selectedCropRatio === item.value ? 'selected' : ''}}"
+        data-ratio="{{item.value}}"
+        bindtap="selectCropRatio"
+      >{{item.label}}</button>
+    </scroll-view>
+    <view class="crop-actions">
+      <button class="crop-icon-button" bindtap="cancelCrop">
+        <text class="crop-action-icon crop-cancel-icon">
+          <text class="crop-icon-line line-a"></text>
+          <text class="crop-icon-line line-b"></text>
+        </text>
+      </button>
+      <button class="filter-option" bindtap="resetCrop">还原</button>
+      <button class="crop-icon-button" bindtap="rotateImage">
+        <text class="crop-action-icon crop-rotate-icon">
+          <text class="crop-icon-line line-a"></text>
+          <text class="crop-icon-line line-b"></text>
+          <text class="crop-icon-arrow"></text>
+        </text>
+      </button>
+      <button class="crop-icon-button selected" bindtap="applyCrop">
+        <text class="crop-action-icon crop-done-icon">
+          <text class="crop-icon-line line-a"></text>
+        </text>
+      </button>
+    </view>
+  </view>
+
+  <view class="bottom-tools" wx:if="{{showBottomTools}}">
+    <button
+      wx:for="{{editorTools}}"
+      wx:key="value"
+      class="tool {{activeTool === item.value ? 'active' : ''}}"
+      data-tool="{{item.value}}"
+      bindtap="selectTool"
+    >
+      <text class="tool-icon tool-icon-{{item.value}}">
+        <text class="tool-icon-line line-a"></text>
+        <text class="tool-icon-line line-b"></text>
+        <text class="tool-icon-line line-c"></text>
+        <text class="tool-icon-dot dot-a"></text>
+        <text class="tool-icon-dot dot-b"></text>
+      </text>
+      <text class="tool-label">{{item.label}}</text>
+    </button>
+  </view>
+</view>
