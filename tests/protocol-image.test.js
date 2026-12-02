@@ -180,12 +180,13 @@ async function loadMiniProgramRuntimeSmokeTest() {
     assert.strictEqual(pageInstances[0].data.deviceType, 'ESP32');
     assert.strictEqual(pageInstances[0].data.searchButtonText, '搜索设备');
     assert.strictEqual(timers.length >= 1, true, 'Connect page should schedule delayed search');
+    assert.strictEqual(typeof pageRecords.last.chooseChipType, 'function');
     assert.strictEqual(typeof pageRecords.last.showDeviceTypeMenu, 'function');
     const connectWxml = fs.readFileSync(path.join(projectRoot, 'miniprogram', 'pages', 'connect', 'connect.wxml'), 'utf8');
     assert.ok(
-      connectWxml.indexOf('class="title"') < connectWxml.indexOf('class="printer-logo"') &&
-        connectWxml.indexOf('class="printer-logo"') < connectWxml.indexOf('class="subtitle"'),
-      'Connect header should match iOS SearchHeaderView order: title, printer image, subtitle'
+      connectWxml.indexOf('class="printer-thumb"') < connectWxml.indexOf('class="title"') &&
+        connectWxml.indexOf('class="title"') < connectWxml.indexOf('class="subtitle"'),
+      'Connect header should use a compact horizontal nameplate: thumbnail on left, title and subtitle on right'
     );
     assert.match(
       connectWxml,
@@ -199,13 +200,18 @@ async function loadMiniProgramRuntimeSmokeTest() {
     );
     assert.match(
       connectWxml,
-      /chip-picker-icon/,
-      'Chip picker should expose a clean vector icon instead of a plain text button'
+      /class="chip-pill"[^>]*bindtap="chooseChipType"/,
+      'Chip type selector should live as a compact interactive pill in the top-right nameplate'
+    );
+    assert.doesNotMatch(
+      connectWxml,
+      /class="chip-picker"/,
+      'Footer should keep only the primary search button without the legacy full-width chip bar'
     );
     assert.doesNotMatch(
       connectWxml,
       /⚙/,
-      'Chip picker should use a stable vector icon element instead of a platform-dependent emoji glyph'
+      'Chip pill should use a stable vector icon instead of a platform-dependent emoji glyph'
     );
     let duplicateSearchCalls = 0;
     appInstance.globalData.bluetooth.search = async () => {
@@ -462,18 +468,38 @@ async function loadMiniProgramRuntimeSmokeTest() {
     );
     assert.doesNotMatch(
       printerWxml,
-      /class="add-button"[^>]*>[^<]*＋[^<]*<\/button>/,
-      'The add-image button should use a vector photo icon instead of a plain plus glyph'
+      /class="add-button"/,
+      'Floating black add-image circle should be removed so the thermal paper preview is 100% unobstructed'
     );
-    assert.strictEqual(
-      printerWxml.includes('add-button-icon'),
-      true,
-      'The add-image button should expose a dedicated vector photo icon element'
+    assert.match(
+      printerWxml,
+      /class="empty-paper"[^>]*bindtap="showImageActions"[\s\S]*class="empty-plus-icon"/,
+      'Empty thermal paper should be tappable with a centered dashed dropzone and 1.5px vector plus icon'
+    );
+    assert.match(
+      printerWxml,
+      /class="paper-actions"[\s\S]*bindtap="showImageActions">换图<\/button>[\s\S]*bindtap="openEditor">编辑<\/button>/,
+      'Paper header should expose lightweight replace-image and edit pills when an image is loaded'
+    );
+    assert.match(
+      printerWxml,
+      /class="conn-alert-pill"[\s\S]*未连接 · 去连接/,
+      'Disconnected status bar should render a single calm reconnect pill instead of three harsh red crosses'
+    );
+    assert.match(
+      printerWxml,
+      /class="switch-device-pill"[^>]*bindtap="openConnectPage"/,
+      'Connected status bar should keep a persistent switch-device entry at the top'
+    );
+    assert.match(
+      printerWxml,
+      /class="action-pill print-btn[\s\S]*class="toolbar-icon print-icon"[\s\S]*打印/,
+      'Primary orange print button should pair the printer vector icon with explicit 打印 text'
     );
     assert.doesNotMatch(
       printerWxml,
-      /▧/,
-      'The add-image button should not render a platform-dependent rectangle glyph'
+      /class="toolbar-hint-pill"/,
+      'Text mode row should no longer carry a redundant switch-device pill'
     );
     printerSnapshotHandler({
       info: {
@@ -1035,10 +1061,15 @@ async function loadMiniProgramRuntimeSmokeTest() {
       /<view class="topbar" wx:if="\{\{showTopTools\}\}">/,
       'Editor should hide the top tool row while sticker, font, or layer operations are active'
     );
+    assert.doesNotMatch(
+      editorWxml,
+      /class="topbar-icon retake-icon"/,
+      'Editor topbar should not duplicate the native WeChat navigation back button'
+    );
     assert.match(
       editorWxml,
-      /bindtap="cancel"[\s\S]*class="topbar-icon retake-icon"/,
-      'Editor cancel should expose a vector back icon'
+      /class="sticker-card"[\s\S]*class="sticker-card-image"[\s\S]*class="sticker-card-label"/,
+      'Sticker panel should present each transparent thermal sticker inside a clean labeled card'
     );
     assert.match(
       editorWxml,
@@ -2275,8 +2306,8 @@ async function loadMiniProgramRuntimeSmokeTest() {
     assert.strictEqual(pageInstances[2].data.draft.layers[1].text, 'new font text');
     assert.strictEqual(
       pageInstances[2].data.draft.layers[1].color,
-      '#ffffff',
-      'New text from the font chooser should use iOS default text color instead of inheriting the selected sticker'
+      '#111111',
+      'New text from the font chooser should use pure black default text color for crisp thermal printing instead of inheriting the selected sticker'
     );
     assert.strictEqual(
       pageInstances[2].data.draft.layers[1].style,
@@ -2772,12 +2803,19 @@ function testReferencedMiniProgramAssetsExist() {
     'printer image should exist'
   );
 
+  assert.strictEqual(editorOptions.STICKER_ITEMS.length, 18, 'Editor should define 18 labeled thermal sticker items');
   for (let index = 1; index <= 18; index += 1) {
-    assert.strictEqual(
-      fs.existsSync(path.join(projectRoot, 'miniprogram', 'assets', 'stickers', `imageSticker${index}.png`)),
-      true,
-      `imageSticker${index}.png should exist`
-    );
+    const stickerPath = path.join(projectRoot, 'miniprogram', 'assets', 'stickers', `imageSticker${index}.png`);
+    assert.strictEqual(fs.existsSync(stickerPath), true, `imageSticker${index}.png should exist`);
+    const buf = fs.readFileSync(stickerPath);
+    // Validate PNG signature, 256x256 dimensions, and RGBA (color type 6) transparency support
+    assert.strictEqual(buf.slice(0, 8).toString('hex'), '89504e470d0a1a0a', `imageSticker${index}.png must be a valid PNG`);
+    assert.strictEqual(buf.readUInt32BE(16), 256, `imageSticker${index}.png width must be 256`);
+    assert.strictEqual(buf.readUInt32BE(20), 256, `imageSticker${index}.png height must be 256`);
+    assert.strictEqual(buf[25], 6, `imageSticker${index}.png must be RGBA (color type 6) for transparent background`);
+    const item = editorOptions.STICKER_ITEMS[index - 1];
+    assert.strictEqual(item.src, `/assets/stickers/imageSticker${index}.png`);
+    assert.ok(item.label && item.label.length > 0, `imageSticker${index} should have a concise label`);
   }
 }
 
@@ -3410,6 +3448,19 @@ function testPrinterStatusIconsMatchIOSStatusSemantics() {
   );
   assert.deepStrictEqual(
     uiState.printerStatusItems({
+      connectionStatus: 'error',
+      workingStatus: 'error',
+      paperStatus: 'error',
+    }),
+    [
+      { key: 'connectionStatus', label: '连接', status: 'error' },
+      { key: 'workingStatus', label: '工作', status: 'muted' },
+      { key: 'paperStatus', label: '纸张', status: 'muted' },
+    ],
+    'Disconnected state should mute working and paper indicators instead of flashing three red crosses'
+  );
+  assert.deepStrictEqual(
+    uiState.printerStatusItems({
       connectionStatus: 'good',
       workingStatus: 'blinking',
       paperStatus: 'error',
@@ -3478,7 +3529,8 @@ function testEditorFontOptionsProvideOfflineDistinctTypographyStyles() {
 
 function testEditorDefaultColorsMatchIOSConfiguration() {
   assert.strictEqual(editorOptions.DEFAULT_DRAW_COLOR, '#f95051');
-  assert.strictEqual(editorOptions.DEFAULT_TEXT_COLOR, '#ffffff');
+  assert.strictEqual(editorOptions.DEFAULT_TEXT_COLOR, '#111111');
+  assert.strictEqual(editorOptions.DRAW_COLORS[0], '#111111', 'Pure black should appear first in the color palette for thermal printing');
   assert.ok(editorOptions.DRAW_COLORS.includes(editorOptions.DEFAULT_DRAW_COLOR));
   assert.ok(editorOptions.DRAW_COLORS.includes(editorOptions.DEFAULT_TEXT_COLOR));
 }
