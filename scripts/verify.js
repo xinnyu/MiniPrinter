@@ -25,6 +25,7 @@ async function main() {
   const localOnly = process.argv.includes('--local');
   await runCommand('npm', ['run', 'check:json']);
   await runCommand('npm', ['run', 'check:syntax']);
+  await runCommand('npm', ['run', 'check:static']);
   await runCommand('npm', ['test']);
   await runCommand('npm', ['run', 'check:structure']);
   await runCommand('npm', ['run', 'check:package']);

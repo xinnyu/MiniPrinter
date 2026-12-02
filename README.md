@@ -4,16 +4,27 @@
 
 ## 微信小程序版
 
-小程序实现位于 `miniprogram/`，根目录保留 `app.json`、`app.js`、`app.wxss`、`sitemap.json` 兼容微信开发者工具入口。
+小程序源码位于 `miniprogram/`，仓库根目录配置了 `project.config.json`（`"miniprogramRoot": "miniprogram/"`）及兼容入口，可直接使用微信开发者工具「导入项目」打开仓库根目录。
 
-本地验证：
+本地自动化测试与静态完整性校验：
 
 ```bash
+npm run check:json
+npm run check:syntax
+npm run check:static
+npm run check:structure
+npm run check:package
 npm test
 npm run verify:local
 npm run devtools:islogin
 npm run devtools:open
 ```
+
+其中 `npm test` 包含 4 套自动化测试：
+- `tests/protocol-image.test.js`：97 项协议、图像编辑、UI 状态与运行时回归测试；
+- `tests/golden-ios-parity.test.js`：基于本机 Swift 对照 iOS 源码生成的 36 组 Floyd-Steinberg / Stucki / JJN 抖动点阵与 48B 打包行、指令帧、状态回包、RSSI 测距逐字节黄金对拍；
+- `tests/ble-e2e.test.js`：完整 Mock `wx` 运行时 + 虚拟 ESP32/STM32 蓝牙打印机端到端测试（覆盖全链路打印、20B MTU 分包降级、蓝牙未开/拒权、无设备、缺纸拦截、中途断连、10008 通道忙重试、用户取消打印、大图保护与防连点）；
+- `tests/devtools-config.test.js`：6 项微信开发者工具配置与 AppID 临时注入测试。
 
 当前 `project.config.json` 使用占位 AppID `touristappid`。微信开发者工具可以打开项目，但预览/上传需要真实有效的小程序 AppID。
 
