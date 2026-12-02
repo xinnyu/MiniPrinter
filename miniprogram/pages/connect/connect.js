@@ -133,6 +133,10 @@ Page({
     this.bluetooth.setDeviceType(deviceType);
   },
 
+  chooseChipType() {
+    this.showDeviceTypeMenu();
+  },
+
   showDeviceTypeMenu() {
     wx.showActionSheet({
       itemList: this.data.deviceTypes,

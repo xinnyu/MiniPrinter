@@ -1,14 +1,19 @@
 <view class="page connect-page">
   <view class="header hardware-card">
-    <view class="header-meta">
-      <text class="meta-badge">BLE · 58MM THERMAL</text>
-      <text class="meta-chip tabular-nums">{{deviceType}}</text>
-    </view>
-    <text class="title">MINI 打印机</text>
-    <view class="printer-stage">
+    <view class="printer-thumb">
       <image class="printer-logo" src="/assets/images/printer.png" mode="aspectFit" />
     </view>
-    <text class="subtitle">小智&阿奇联合教学</text>
+    <view class="header-body">
+      <view class="header-top-row">
+        <text class="meta-badge">BLE · 58MM THERMAL</text>
+        <button class="chip-pill" bindtap="chooseChipType">
+          <text class="chip-pill-text tabular-nums">{{deviceType}}</text>
+          <text class="chip-pill-chevron"></text>
+        </button>
+      </view>
+      <text class="title">MINI 打印机</text>
+      <text class="subtitle">小智&阿奇联合教学</text>
+    </view>
   </view>
 
   <view wx:if="{{errorMessage}}" class="alert-banner">
@@ -68,11 +73,6 @@
   </view>
 
   <view class="footer">
-    <button class="chip-picker" bindtap="showDeviceTypeMenu">
-      <text class="chip-picker-icon"></text>
-      <text class="chip-picker-text">芯片类型: {{deviceType}}</text>
-      <text class="chip-picker-chevron"></text>
-    </button>
     <button class="primary-button search-button tabular-nums {{searchButtonPulseClass}}" disabled="{{searchButtonDisabled}}" bindtap="searchDevices">
       {{searchButtonText}}
     </button>
