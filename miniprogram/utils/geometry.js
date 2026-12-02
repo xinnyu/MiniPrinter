@@ -82,6 +82,43 @@ function scaleLayer(layer, scale) {
   return next;
 }
 
+function rotateLayerCCW90(layer, oldWidth, oldHeight, scale = 1) {
+  if (!layer) return layer;
+  const width = Math.max(1, Number(oldWidth || 384));
+  const ratio = Number(scale || 1);
+  const next = { ...layer };
+
+  if (Array.isArray(layer.points)) {
+    next.points = layer.points.map((point) => ({
+      x: Math.round(point.y * ratio),
+      y: Math.round((width - point.x) * ratio),
+    }));
+    if (typeof layer.width === 'number') {
+      next.width = Math.max(1, Math.round(layer.width * ratio));
+    }
+    return next;
+  }
+
+  const layerW = Number(layer.width || 0);
+  const layerH = Number(layer.height || 0);
+  const centerX = Number(layer.x || 0) + layerW / 2;
+  const centerY = Number(layer.y || 0) + layerH / 2;
+  const nextCenterX = centerY * ratio;
+  const nextCenterY = (width - centerX) * ratio;
+  const nextWidth = Math.max(1, Math.round(layerW * ratio));
+  const nextHeight = Math.max(1, Math.round(layerH * ratio));
+
+  next.width = nextWidth;
+  next.height = nextHeight;
+  next.x = Math.round(nextCenterX - nextWidth / 2);
+  next.y = Math.round(nextCenterY - nextHeight / 2);
+  next.rotate = normalizeDegrees((layer.rotate || 0) - 90);
+  if (typeof layer.fontSize === 'number') {
+    next.fontSize = Math.max(1, Math.round(layer.fontSize * ratio));
+  }
+  return next;
+}
+
 function remapLayerForCrop(layer, cropBox, options = {}) {
   if (!layer || !cropBox) return layer;
   const scale = Number(options.scale || 1);
@@ -194,16 +231,16 @@ function trashBinRect(bounds) {
   };
 }
 
-function layerSelectionStyle(layer, canvasWidth, canvasHeight, displayWidth = 702) {
+function layerSelectionStyle(layer, canvasWidth, canvasHeight, displayWidth = 702, unit = 'rpx') {
   if (!layer) return '';
-  const scale = displayWidth / canvasWidth;
+  const scale = displayWidth / Math.max(1, canvasWidth);
   const width = Math.round(layer.width * scale);
   const height = Math.round(layer.height * scale);
-  return `left:${Math.round(layer.x * scale)}rpx;top:${Math.round(layer.y * scale)}rpx;width:${width}rpx;height:${height}rpx;transform:rotate(${Number(layer.rotate || 0)}deg);transform-origin:center center;`;
+  return `left:${Math.round(layer.x * scale)}${unit};top:${Math.round(layer.y * scale)}${unit};width:${width}${unit};height:${height}${unit};transform:rotate(${Number(layer.rotate || 0)}deg);transform-origin:center center;`;
 }
 
 function canvasDisplayMetrics(canvasWidth, canvasHeight, displayWidth = 702) {
-  const scale = displayWidth / canvasWidth;
+  const scale = displayWidth / Math.max(1, canvasWidth);
   const displayHeight = Math.round(canvasHeight * scale);
   const sizeStyle = `width:${displayWidth}rpx;height:${displayHeight}rpx;`;
 
@@ -216,6 +253,25 @@ function canvasDisplayMetrics(canvasWidth, canvasHeight, displayWidth = 702) {
   };
 }
 
+function fitStageMetrics(canvasWidth, canvasHeight, maxWidthPx, maxHeightPx) {
+  const logicalW = Math.max(1, Number(canvasWidth || 384));
+  const logicalH = Math.max(1, Number(canvasHeight || 541));
+  const availW = Math.max(60, Number(maxWidthPx || 320));
+  const availH = Math.max(60, Number(maxHeightPx || 420));
+  const scale = Math.min(availW / logicalW, availH / logicalH);
+  const stageWidthPx = Math.max(1, Math.floor(logicalW * scale));
+  const stageHeightPx = Math.max(1, Math.floor(logicalH * scale));
+  const sizeStyle = `width:${stageWidthPx}px;height:${stageHeightPx}px;`;
+
+  return {
+    scale,
+    stageWidthPx,
+    stageHeightPx,
+    canvasStyle: sizeStyle,
+    cropMaskStyle: sizeStyle,
+  };
+}
+
 module.exports = {
   distanceBetween,
   angleBetween,
@@ -223,6 +279,7 @@ module.exports = {
   signedAngleDelta,
   transformLayerFromGesture,
   remapLayerForCrop,
+  rotateLayerCCW90,
   scaleLayer,
   clampRect,
   centeredCropRect,
@@ -233,4 +290,5 @@ module.exports = {
   trashBinRect,
   layerSelectionStyle,
   canvasDisplayMetrics,
+  fitStageMetrics,
 };

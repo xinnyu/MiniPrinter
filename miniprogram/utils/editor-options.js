@@ -72,28 +72,120 @@ const FILTERS = [
   'Tonal',
 ];
 
-const FONT_FAMILY_NAMES = [
-  'AmericanTypewriter',
-  'Avenir-Heavy',
-  'ChalkboardSE-Regular',
-  'ArialMT',
-  'BanglaSangamMN',
-  'Liberator',
-  'Muncie',
-  'Abraham Lincoln',
-  'Airship 27',
-  'Arvil',
-  'Bender',
-  'Blanch',
-  'Cubano',
-  'Franchise',
-  'Geared Slab',
+const FONT_STYLE_DEFS = [
+  {
+    value: 'classic-sans',
+    name: '经典黑体',
+    fontFamily: '"PingFang SC", "Helvetica Neue", Arial, sans-serif',
+    fontWeight: '400',
+    fontStyle: 'normal',
+    letterSpacing: 0,
+  },
+  {
+    value: 'bold-title',
+    name: '粗黑标题',
+    fontFamily: '"PingFang SC", "Helvetica Neue", Arial, sans-serif',
+    fontWeight: '800',
+    fontStyle: 'normal',
+    letterSpacing: 0,
+  },
+  {
+    value: 'elegant-serif',
+    name: '优雅宋体',
+    fontFamily: '"Songti SC", "STSong", "SimSun", Georgia, serif',
+    fontWeight: '400',
+    fontStyle: 'normal',
+    letterSpacing: 0,
+  },
+  {
+    value: 'bold-serif',
+    name: '粗体宋韵',
+    fontFamily: '"Songti SC", "STSong", Georgia, serif',
+    fontWeight: '700',
+    fontStyle: 'normal',
+    letterSpacing: 0,
+  },
+  {
+    value: 'kaiti-script',
+    name: '楷体手写',
+    fontFamily: '"Kaiti SC", "STKaiti", "KaiTi", "Chalkboard SE", cursive, serif',
+    fontWeight: '400',
+    fontStyle: 'normal',
+    letterSpacing: 0,
+  },
+  {
+    value: 'mono-typewriter',
+    name: '等宽打字机',
+    fontFamily: 'Menlo, "Courier New", Courier, monospace',
+    fontWeight: '500',
+    fontStyle: 'normal',
+    letterSpacing: 0.5,
+  },
+  {
+    value: 'light-modern',
+    name: '纤细无衬线',
+    fontFamily: '"PingFang SC", "Helvetica Neue", Arial, sans-serif',
+    fontWeight: '200',
+    fontStyle: 'normal',
+    letterSpacing: 2,
+  },
+  {
+    value: 'vintage-italic',
+    name: '复古衬线斜',
+    fontFamily: 'Georgia, "Songti SC", "Times New Roman", serif',
+    fontWeight: '400',
+    fontStyle: 'italic',
+    letterSpacing: 0.5,
+  },
+  {
+    value: 'poster-italic',
+    name: '粗斜海报',
+    fontFamily: '"PingFang SC", "Helvetica Neue", Arial, sans-serif',
+    fontWeight: '800',
+    fontStyle: 'italic',
+    letterSpacing: 0.5,
+  },
+  {
+    value: 'wide-label',
+    name: '宽距标签',
+    fontFamily: '"PingFang SC", "Helvetica Neue", Arial, sans-serif',
+    fontWeight: '600',
+    fontStyle: 'normal',
+    letterSpacing: 3,
+  },
 ];
 
-const FONT_FAMILIES = FONT_FAMILY_NAMES.map((name) => ({
-  name,
-  value: name,
+const LEGACY_FONT_ALIASES = {
+  AmericanTypewriter: 'mono-typewriter',
+  'Avenir-Heavy': 'bold-title',
+  'ChalkboardSE-Regular': 'kaiti-script',
+  ArialMT: 'classic-sans',
+};
+
+const DEFAULT_TEXT_FONT = FONT_STYLE_DEFS[0].value;
+
+const FONT_FAMILIES = FONT_STYLE_DEFS.map((item) => ({
+  ...item,
+  previewStyle:
+    `font-family:${item.fontFamily};font-weight:${item.fontWeight};font-style:${item.fontStyle};` +
+    (item.letterSpacing ? `letter-spacing:${item.letterSpacing}px;` : ''),
 }));
+
+function resolveTextFontSpec(fontValue) {
+  const key = LEGACY_FONT_ALIASES[fontValue] || fontValue;
+  const found = FONT_FAMILIES.find((item) => item.value === key || item.name === key);
+  return found || FONT_FAMILIES[0];
+}
+
+function getTextFontLabel(fontValue) {
+  return resolveTextFontSpec(fontValue).name;
+}
+
+function buildCanvasFontString(fontValue, fontSize = 28) {
+  const spec = resolveTextFontSpec(fontValue);
+  const size = Math.max(1, Number(fontSize || 28));
+  return `${spec.fontStyle} ${spec.fontWeight} ${size}px ${spec.fontFamily}`;
+}
 
 const FONT_SIZE_RANGE = {
   min: 10,
@@ -128,12 +220,14 @@ function imageStickerInitialSize(imageWidth, imageHeight, containerWidth) {
   };
 }
 
-function textStickerInitialSize(text, fontSize) {
+function textStickerInitialSize(text, fontSize, fontValue) {
   const size = Math.max(FONT_SIZE_RANGE.min, Math.min(FONT_SIZE_RANGE.max, Number(fontSize || FONT_SIZE_RANGE.defaultValue)));
   const chars = Array.from(String(text || ''));
+  const spec = resolveTextFontSpec(fontValue);
+  const spacing = Number(spec.letterSpacing || 0);
   const textWidth = chars.reduce((total, char) => {
     return total + (/[\u4e00-\u9fff\uff00-\uffef]/.test(char) ? size : size * 0.55);
-  }, 0);
+  }, 0) + Math.max(0, chars.length - 1) * spacing;
   return {
     width: Math.max(48, Math.round(textWidth + 20 + 20)),
     height: Math.max(48, Math.round(size + 20 + 20)),
@@ -144,6 +238,7 @@ module.exports = {
   BLANK_IMAGE_SIZE,
   DEFAULT_DRAW_COLOR,
   DEFAULT_TEXT_COLOR,
+  DEFAULT_TEXT_FONT,
   EDITOR_CANVAS_WIDTH,
   ADJUST_TOOLS,
   DRAW_COLORS,
@@ -153,6 +248,9 @@ module.exports = {
   FILTERS,
   FONT_FAMILIES,
   FONT_SIZE_RANGE,
+  resolveTextFontSpec,
+  getTextFontLabel,
+  buildCanvasFontString,
   imageStickerInitialSize,
   normalizeTextStickerInput,
   textStickerInitialSize,
