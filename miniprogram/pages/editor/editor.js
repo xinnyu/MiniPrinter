@@ -4,6 +4,7 @@ const { modelAdjustValueToSlider, sliderAdjustValueToModel } = require('../../ut
 const {
   DEFAULT_DRAW_COLOR,
   DEFAULT_TEXT_COLOR,
+  DEFAULT_TEXT_FONT,
   BLANK_IMAGE_SIZE,
   DRAW_COLORS,
   EDITOR_CANVAS_WIDTH,
@@ -14,6 +15,7 @@ const {
   FILTERS,
   FONT_FAMILIES,
   FONT_SIZE_RANGE,
+  getTextFontLabel,
   imageStickerInitialSize,
   normalizeTextStickerInput,
   textStickerInitialSize,
@@ -21,15 +23,15 @@ const {
 const { createEditorCommitState, draftHasEdit } = require('../../utils/editor-state');
 const {
   angleBetween,
-  canvasDisplayMetrics,
   centeredCropRect,
   distanceBetween,
+  fitStageMetrics,
   layerSelectionStyle,
   moveRect,
   remapLayerForCrop,
+  rotateLayerCCW90,
   pointInLayerBounds,
   pointInRect,
-  scaleLayer,
   signedAngleDelta,
   trashBinRect,
   transformLayerFromGesture,
@@ -74,6 +76,7 @@ function scheduleToolRowsRestore(page) {
   clearToolRowsTimer(page);
   page.toolRowsTimer = setTimeout(() => {
     page.setData({ showTopTools: true, showBottomTools: true });
+    page.scheduleStageMeasure();
     page.toolRowsTimer = null;
   }, 500);
 }
@@ -90,8 +93,8 @@ function createEmptyDraft() {
   };
 }
 
-function getStickerOriginFrame(size, canvasHeight) {
-  const width = EDITOR_CANVAS_WIDTH;
+function getStickerOriginFrame(size, canvasWidth, canvasHeight) {
+  const width = Math.max(1, Number(canvasWidth || EDITOR_CANVAS_WIDTH));
   const height = Math.max(1, Number(canvasHeight || BLANK_IMAGE_SIZE.height));
   return {
     x: (width - size.width) / 2,
@@ -100,7 +103,7 @@ function getStickerOriginFrame(size, canvasHeight) {
 }
 
 function resizeTextLayerToContent(layer) {
-  const nextSize = textStickerInitialSize(layer.text, layer.fontSize);
+  const nextSize = textStickerInitialSize(layer.text, layer.fontSize, layer.fontFamily);
   const centerX = layer.x + layer.width / 2;
   const centerY = layer.y + layer.height / 2;
   layer.width = nextSize.width;
@@ -109,11 +112,38 @@ function resizeTextLayerToContent(layer) {
   layer.y = centerY - nextSize.height / 2;
 }
 
+function computeUseLiveCanvas(activeTool, showStickerPanel, showFontPanel) {
+  return (activeTool === 'draw' || activeTool === 'mosaic') && !showStickerPanel && !showFontPanel;
+}
+
+function createInitialWrapBounds() {
+  try {
+    const info = typeof wx !== 'undefined' && typeof wx.getSystemInfoSync === 'function'
+      ? wx.getSystemInfoSync()
+      : { windowWidth: 375, windowHeight: 667 };
+    return {
+      width: Math.max(160, (info.windowWidth || 375) - 16),
+      height: Math.max(200, (info.windowHeight || 667) - 190),
+    };
+  } catch (error) {
+    return { width: 340, height: 460 };
+  }
+}
+
 const MIN_CROP_SIZE = 45;
+const INITIAL_WRAP = createInitialWrapBounds();
+const INITIAL_METRICS = fitStageMetrics(
+  EDITOR_CANVAS_WIDTH,
+  BLANK_IMAGE_SIZE.height,
+  INITIAL_WRAP.width,
+  INITIAL_WRAP.height
+);
 
 Page({
   data: {
     sourcePath: '',
+    previewSnapshotPath: '',
+    useLiveCanvas: false,
     activeTool: '',
     colors: DRAW_COLORS,
     editorTools: EDITOR_TOOLS,
@@ -125,7 +155,8 @@ Page({
     textFontSize: FONT_SIZE_RANGE.defaultValue,
     textFontSizeMin: FONT_SIZE_RANGE.min,
     textFontSizeMax: FONT_SIZE_RANGE.max,
-    textFontFamily: 'AmericanTypewriter',
+    textFontFamily: DEFAULT_TEXT_FONT,
+    textFontLabel: getTextFontLabel(DEFAULT_TEXT_FONT),
     textStyle: 'normal',
     showFontPanel: false,
     showStickerPanel: false,
@@ -149,10 +180,15 @@ Page({
     historyIndex: 0,
     pathUndoDisabled: true,
     pathRedoDisabled: true,
+    undoDisabled: true,
+    redoDisabled: true,
     selectedLayerIndex: -1,
+    canvasWidth: EDITOR_CANVAS_WIDTH,
     canvasHeight: BLANK_IMAGE_SIZE.height,
-    canvasStyle: canvasDisplayMetrics(EDITOR_CANVAS_WIDTH, BLANK_IMAGE_SIZE.height).canvasStyle,
-    cropMaskStyle: canvasDisplayMetrics(EDITOR_CANVAS_WIDTH, BLANK_IMAGE_SIZE.height).cropMaskStyle,
+    stageWidthPx: INITIAL_METRICS.stageWidthPx,
+    stageHeightPx: INITIAL_METRICS.stageHeightPx,
+    canvasStyle: INITIAL_METRICS.canvasStyle,
+    cropMaskStyle: INITIAL_METRICS.cropMaskStyle,
     cropBox: null,
     cropBoxStyle: '',
     brightness: 0,
@@ -164,7 +200,26 @@ Page({
     selectedLayerStyle: '',
   },
 
+  initRenderCache() {
+    this.renderCache = {
+      canvas: null,
+      ctx: null,
+      sourcePath: '',
+      imageInfo: null,
+      sourceImage: null,
+      stickerImages: new Map(),
+      basePixelsKey: '',
+      basePixelsData: null,
+    };
+  },
+
   async onLoad(query) {
+    this.initRenderCache();
+    this.wrapBounds = createInitialWrapBounds();
+    this.isRendering = false;
+    this.needsRerender = false;
+    this.needsSnapshotExport = false;
+    this.renderWaiters = [];
     this.pendingBlank = query.blank === '1';
     const sourcePath = this.pendingBlank ? '' : decodeURIComponent(query.src || app.globalData.editorBaseImagePath || app.globalData.currentImagePath || '');
     const draft = this.pendingBlank
@@ -172,6 +227,8 @@ Page({
       : (app.globalData.editorDraft ? cloneDraft(app.globalData.editorDraft) : createEmptyDraft());
     this.setData({
       sourcePath,
+      previewSnapshotPath: sourcePath,
+      useLiveCanvas: false,
       draft,
       brightness: modelAdjustValueToSlider(draft.brightness),
       contrast: modelAdjustValueToSlider(draft.contrast),
@@ -182,16 +239,21 @@ Page({
       historyIndex: 0,
       selectedCropRatio: this.getInitialCropRatio(draft),
     });
-    if (sourcePath) await this.render();
+    this.updateUndoRedoState('');
+    if (sourcePath) await this.render({ forceSnapshot: true });
   },
 
   async onReady() {
-    this.measureCanvas();
+    this.measureCanvasWrap();
     if (this.pendingBlank) {
-      const sourcePath = await this.createBlankBase();
-      this.setData({ sourcePath });
-      await this.render();
-      this.pendingBlank = false;
+      try {
+        const sourcePath = await this.createBlankBase();
+        this.setData({ sourcePath, previewSnapshotPath: sourcePath });
+        await this.render({ forceSnapshot: true });
+        this.pendingBlank = false;
+      } catch (error) {
+        console.error('createBlankBase failed', error);
+      }
     }
   },
 
@@ -209,31 +271,61 @@ Page({
     this.canvasMeasureTimer = null;
     this.toolRowsTimer = null;
     this.textTapState = null;
+    this.renderCache = null;
+  },
+
+  scheduleStageMeasure() {
+    if (this.canvasMeasureTimer) {
+      clearTimeout(this.canvasMeasureTimer);
+    }
+    this.canvasMeasureTimer = setTimeout(() => {
+      this.canvasMeasureTimer = null;
+      this.measureCanvasWrap();
+    }, 30);
+  },
+
+  measureCanvasWrap() {
+    if (typeof wx === 'undefined' || typeof wx.createSelectorQuery !== 'function') return;
+    wx.createSelectorQuery()
+      .in(this)
+      .select('.canvas-wrap')
+      .boundingClientRect()
+      .select('.canvas-stage')
+      .boundingClientRect()
+      .exec((result) => {
+        if (!Array.isArray(result)) return;
+        const wrapRect = result[0];
+        const stageRect = result[1];
+        if (stageRect && stageRect.width > 0 && stageRect.height > 0) {
+          this.canvasRect = stageRect;
+        }
+        if (wrapRect && wrapRect.width > 0 && wrapRect.height > 0) {
+          const availW = Math.max(80, wrapRect.width - 16);
+          const availH = Math.max(80, wrapRect.height - 16);
+          const prev = this.wrapBounds || {};
+          if (Math.abs((prev.width || 0) - availW) > 1 || Math.abs((prev.height || 0) - availH) > 1) {
+            this.wrapBounds = { width: availW, height: availH };
+            this.updateCanvasDisplay(this.data.canvasHeight, this.data.canvasWidth);
+          }
+        }
+      });
   },
 
   measureCanvas() {
+    if (typeof wx === 'undefined' || typeof wx.createSelectorQuery !== 'function') return;
     wx.createSelectorQuery()
       .in(this)
-      .select('#editorCanvas')
+      .select('.canvas-stage')
       .boundingClientRect()
       .exec((result) => {
-        if (result && result[0]) {
+        if (result && result[0] && result[0].width > 0 && result[0].height > 0) {
           this.canvasRect = result[0];
         }
       });
   },
 
   async createBlankBase() {
-    const query = await new Promise((resolve, reject) => {
-      wx.createSelectorQuery()
-        .in(this)
-        .select('#editorCanvas')
-        .fields({ node: true, size: true })
-        .exec((result) => {
-          if (!result || !result[0] || !result[0].node) reject(new Error('Canvas not found'));
-          else resolve(result[0]);
-        });
-    });
+    const query = await this.getEditorCanvas();
     const canvas = query.node;
     canvas.width = BLANK_IMAGE_SIZE.width;
     canvas.height = BLANK_IMAGE_SIZE.height;
@@ -251,7 +343,7 @@ Page({
       history,
       historyIndex: history.length - 1,
     });
-    this.updatePathUndoRedoState();
+    this.updateUndoRedoState();
   },
 
   pathLayerCount(tool, draft = this.data.draft) {
@@ -278,34 +370,113 @@ Page({
   },
 
   updatePathUndoRedoState(tool = this.data.activeTool) {
-    if (tool !== 'draw' && tool !== 'mosaic') {
-      this.setData({ pathUndoDisabled: true, pathRedoDisabled: true });
-      return;
-    }
-    const currentCount = this.pathLayerCount(tool);
+    this.updateUndoRedoState(tool);
+  },
+
+  updateUndoRedoState(tool = this.data.activeTool) {
+    const isPathTool = tool === 'draw' || tool === 'mosaic';
+    const pathUndoDisabled = isPathTool ? this.pathLayerCount(tool) <= 0 : true;
+    const pathRedoDisabled = isPathTool ? !this.nextPathRedoLayer(tool) : true;
+    const historyLength = (this.data.history || []).length;
+    const historyIndex = Number(this.data.historyIndex || 0);
+    const globalUndoDisabled = historyIndex <= 0;
+    const globalRedoDisabled = historyIndex >= historyLength - 1;
     this.setData({
-      pathUndoDisabled: currentCount <= 0,
-      pathRedoDisabled: !this.nextPathRedoLayer(tool),
+      pathUndoDisabled,
+      pathRedoDisabled,
+      undoDisabled: isPathTool ? pathUndoDisabled : globalUndoDisabled,
+      redoDisabled: isPathTool ? pathRedoDisabled : globalRedoDisabled,
     });
   },
 
-  async render() {
-    if (!this.data.sourcePath) return;
-    const draft = this.data.draft;
-    const result = await drawImageToCanvas(this, '#editorCanvas', this.data.sourcePath, {
-      width: 384,
-      layers: draft.layers,
-      rotate: draft.rotate,
-      brightness: draft.brightness,
-      contrast: draft.contrast,
-      saturation: draft.saturation,
-      filter: draft.filter,
-    });
-    if (result.height !== this.data.canvasHeight) {
-      this.updateCanvasDisplay(result.height);
-      if (this.data.cropBox) {
-        this.setCropBox(this.data.cropBox);
+  syncLiveCanvasMode(nextTool = this.data.activeTool, showStickerPanel = this.data.showStickerPanel, showFontPanel = this.data.showFontPanel) {
+    const nextLive = computeUseLiveCanvas(nextTool, showStickerPanel, showFontPanel);
+    if (nextLive !== this.data.useLiveCanvas) {
+      this.setData({ useLiveCanvas: nextLive });
+      if (!nextLive && this.data.sourcePath) {
+        this.exportCurrentCanvasSnapshot();
       }
+    }
+  },
+
+  async exportCurrentCanvasSnapshot() {
+    if (!this.data.sourcePath) return;
+    try {
+      const canvas = (this.renderCache && this.renderCache.canvas) || (await this.getEditorCanvas()).node;
+      const width = canvas.width || this.data.canvasWidth || EDITOR_CANVAS_WIDTH;
+      const height = canvas.height || this.data.canvasHeight || BLANK_IMAGE_SIZE.height;
+      const file = await exportCanvas(canvas, width, height);
+      if (file && file.tempFilePath) {
+        this.setData({ previewSnapshotPath: file.tempFilePath });
+      }
+    } catch (error) {
+      console.warn('exportCurrentCanvasSnapshot failed', error);
+    }
+  },
+
+  async render(options = {}) {
+    if (!this.data.sourcePath) return;
+    const wantSnapshot = Boolean(options.forceSnapshot || !this.data.useLiveCanvas);
+    if (this.isRendering) {
+      this.needsRerender = true;
+      if (wantSnapshot) this.needsSnapshotExport = true;
+      return new Promise((resolve) => {
+        this.renderWaiters.push(resolve);
+      });
+    }
+
+    this.isRendering = true;
+    this.needsRerender = false;
+    this.needsSnapshotExport = wantSnapshot;
+
+    try {
+      let shouldContinue = true;
+      while (shouldContinue) {
+        shouldContinue = false;
+        const shouldExportSnapshot = this.needsSnapshotExport || !this.data.useLiveCanvas;
+        this.needsSnapshotExport = false;
+        try {
+          if (!this.renderCache) this.initRenderCache();
+          const draft = this.data.draft;
+          const result = await drawImageToCanvas(this, '#editorCanvas', this.data.sourcePath, {
+            width: EDITOR_CANVAS_WIDTH,
+            layers: draft.layers,
+            rotate: draft.rotate,
+            brightness: draft.brightness,
+            contrast: draft.contrast,
+            saturation: draft.saturation,
+            filter: draft.filter,
+            cache: this.renderCache,
+          });
+          if (result.height !== this.data.canvasHeight || result.width !== this.data.canvasWidth) {
+            this.updateCanvasDisplay(result.height, result.width);
+            if (this.data.cropBox) {
+              this.setCropBox(this.data.cropBox);
+            }
+          }
+          if (shouldExportSnapshot && result.canvas) {
+            try {
+              const file = await exportCanvas(result.canvas, result.width, result.height);
+              if (file && file.tempFilePath) {
+                this.setData({ previewSnapshotPath: file.tempFilePath });
+              }
+            } catch (exportError) {
+              console.warn('exportCanvas snapshot failed', exportError);
+            }
+          }
+        } catch (renderError) {
+          console.error('Editor render failed', renderError);
+        }
+
+        if (this.needsRerender) {
+          this.needsRerender = false;
+          shouldContinue = true;
+        }
+      }
+    } finally {
+      this.isRendering = false;
+      const waiters = this.renderWaiters.splice(0, this.renderWaiters.length);
+      waiters.forEach((resolve) => resolve());
     }
   },
 
@@ -314,7 +485,9 @@ Page({
     const toggleTools = ['draw', 'mosaic', 'filter', 'adjust'];
     if (toggleTools.includes(activeTool) && this.data.activeTool === activeTool) {
       this.setData({ activeTool: '' });
-      this.updatePathUndoRedoState('');
+      this.syncLiveCanvasMode('');
+      this.updateUndoRedoState('');
+      this.scheduleStageMeasure();
       return;
     }
     if (activeTool === 'crop') {
@@ -329,14 +502,22 @@ Page({
       this.showFontPanel();
       return;
     }
-    this.setData({ activeTool });
+    const nextData = { activeTool };
+    if (activeTool === 'draw' || activeTool === 'mosaic') {
+      clearSelectedLayerTimer(this);
+      nextData.selectedLayerIndex = -1;
+      nextData.selectedLayerStyle = '';
+    }
+    this.setData(nextData);
+    this.syncLiveCanvasMode(activeTool);
     if (activeTool === 'adjust') {
       this.syncAdjustControlsFromSelected(this.data.selectedAdjustTool || 'brightness');
     }
     if (activeTool === 'text' && this.data.selectedLayerIndex >= 0) {
       this.syncTextControlsFromSelected();
     }
-    this.updatePathUndoRedoState(activeTool);
+    this.updateUndoRedoState(activeTool);
+    this.scheduleStageMeasure();
   },
 
   selectDrawColor(event) {
@@ -347,11 +528,26 @@ Page({
     return !!(this.data.showStickerPanel || this.data.showFontPanel);
   },
 
+  stageScaleX() {
+    return (this.data.stageWidthPx || INITIAL_METRICS.stageWidthPx) / Math.max(1, this.data.canvasWidth || EDITOR_CANVAS_WIDTH);
+  },
+
+  stageScaleY() {
+    return (this.data.stageHeightPx || INITIAL_METRICS.stageHeightPx) / Math.max(1, this.data.canvasHeight || BLANK_IMAGE_SIZE.height);
+  },
+
+  buildTrashBinStyle(bin) {
+    if (!bin) return '';
+    const scaleX = this.stageScaleX();
+    const scaleY = this.stageScaleY();
+    return `left:${Math.round(bin.x * scaleX)}px;top:${Math.round(bin.y * scaleY)}px;width:${Math.round(bin.width * scaleX)}px;height:${Math.round(bin.height * scaleY)}px;`;
+  },
+
   touchStart(event) {
-    if (this.isInteractionPanelOpen()) return;
+    if (this.isInteractionPanelOpen() || this.data.activeTool === 'crop') return;
     clearSelectedLayerTimer(this);
     clearToolRowsTimer(this);
-    if (!this.canvasRect) this.measureCanvas();
+    this.measureCanvas();
     const point = this.toCanvasPoint(event.touches[0]);
     this.touchState = {
       start: point,
@@ -374,15 +570,12 @@ Page({
       }
       if (selectedLayerIndex >= 0) {
         this.touchState.initialLayer = cloneDraft(this.data.draft.layers[selectedLayerIndex]);
-        this.touchState.trashBounds = trashBinRect({ width: 384, height: this.data.canvasHeight });
+        this.touchState.trashBounds = trashBinRect({
+          width: this.data.canvasWidth || EDITOR_CANVAS_WIDTH,
+          height: this.data.canvasHeight,
+        });
       }
-      const trashBinStyle = this.touchState.trashBounds
-        ? (() => {
-            const ratio = 702 / 384;
-            const bin = this.touchState.trashBounds;
-            return `left:${Math.round(bin.x * ratio)}rpx;top:${Math.round(bin.y * ratio)}rpx;width:${Math.round(bin.width * ratio)}rpx;height:${Math.round(bin.height * ratio)}rpx;`;
-          })()
-        : '';
+      const trashBinStyle = this.buildTrashBinStyle(this.touchState.trashBounds);
       this.setData({
         selectedLayerIndex,
         showTrashBin: selectedLayerIndex >= 0,
@@ -403,50 +596,57 @@ Page({
     const draft = cloneDraft(this.data.draft);
     draft.layers.push(layer);
     this.setData({ draft, showTopTools: false, showBottomTools: false });
+    this.render();
   },
 
   async touchMove(event) {
-    if (!this.touchState) return;
-    const point = this.toCanvasPoint(event.touches[0]);
-    const dx = point.x - this.touchState.last.x;
-    const dy = point.y - this.touchState.last.y;
-    this.touchState.last = point;
-    this.touchState.moved = true;
+    if (!this.touchState || this.data.activeTool === 'crop') return;
+    try {
+      const point = this.toCanvasPoint(event.touches[0]);
+      const dx = point.x - this.touchState.last.x;
+      const dy = point.y - this.touchState.last.y;
+      this.touchState.last = point;
+      this.touchState.moved = true;
 
-    const draft = cloneDraft(this.data.draft);
-    if (this.data.activeTool === 'draw' || this.data.activeTool === 'mosaic') {
-      const layer = draft.layers[draft.layers.length - 1];
-      layer.points.push(point);
-    } else if (this.data.selectedLayerIndex >= 0) {
-      let layer = draft.layers[this.data.selectedLayerIndex];
-      const gesture = { dx, dy };
-      if (event.touches.length >= 2 && this.touchState.initialDistance > 0 && this.touchState.initialLayer) {
-        const nextDistance = this.getTouchDistance(event.touches);
-        const nextAngle = this.getTouchAngle(event.touches);
-        gesture.dx = point.x - this.touchState.start.x;
-        gesture.dy = point.y - this.touchState.start.y;
-        gesture.scale = nextDistance / this.touchState.initialDistance;
-        gesture.rotationDelta = signedAngleDelta(this.touchState.initialAngle, nextAngle);
-        gesture.initialLayer = this.touchState.initialLayer;
+      const draft = cloneDraft(this.data.draft);
+      if (this.data.activeTool === 'draw' || this.data.activeTool === 'mosaic') {
+        const layer = draft.layers[draft.layers.length - 1];
+        if (!layer) return;
+        layer.points.push(point);
+      } else if (this.data.selectedLayerIndex >= 0) {
+        let layer = draft.layers[this.data.selectedLayerIndex];
+        if (!layer) return;
+        const gesture = { dx, dy };
+        if (event.touches.length >= 2 && this.touchState.initialDistance > 0 && this.touchState.initialLayer) {
+          const nextDistance = this.getTouchDistance(event.touches);
+          const nextAngle = this.getTouchAngle(event.touches);
+          gesture.dx = point.x - this.touchState.start.x;
+          gesture.dy = point.y - this.touchState.start.y;
+          gesture.scale = nextDistance / this.touchState.initialDistance;
+          gesture.rotationDelta = signedAngleDelta(this.touchState.initialAngle, nextAngle);
+          gesture.initialLayer = this.touchState.initialLayer;
+        }
+        layer = transformLayerFromGesture(layer, gesture);
+        draft.layers[this.data.selectedLayerIndex] = layer;
+        this.clampLayer(layer);
+        if (this.touchState.trashBounds) {
+          const center = {
+            x: layer.x + layer.width / 2,
+            y: layer.y + layer.height / 2,
+          };
+          this.touchState.inTrash = pointInRect(center, this.touchState.trashBounds);
+          this.setData({ trashBinActive: this.touchState.inTrash });
+        }
+        this.setData({ selectedLayerStyle: this.buildSelectedLayerStyle(this.data.selectedLayerIndex, layer) });
+      } else {
+        return;
       }
-      layer = transformLayerFromGesture(layer, gesture);
-      draft.layers[this.data.selectedLayerIndex] = layer;
-      this.clampLayer(layer);
-      if (this.touchState.trashBounds) {
-        const center = {
-          x: layer.x + layer.width / 2,
-          y: layer.y + layer.height / 2,
-        };
-        this.touchState.inTrash = pointInRect(center, this.touchState.trashBounds);
-        this.setData({ trashBinActive: this.touchState.inTrash });
-      }
-      this.setData({ selectedLayerStyle: this.buildSelectedLayerStyle(this.data.selectedLayerIndex, layer) });
-    } else {
-      return;
+
+      this.setData({ draft });
+      await this.render();
+    } catch (error) {
+      console.error('Editor touchMove error', error);
     }
-
-    this.setData({ draft });
-    await this.render();
   },
 
   touchEnd() {
@@ -470,7 +670,7 @@ Page({
     }
     if (!this.touchState.moved && this.data.selectedLayerIndex >= 0) {
       const layer = this.data.draft.layers[this.data.selectedLayerIndex];
-      if (layer.type === 'text') {
+      if (layer && layer.type === 'text') {
         const now = Date.now();
         const tappedTextRecently =
           this.textTapState &&
@@ -482,7 +682,9 @@ Page({
           this.editTextLayer(this.data.selectedLayerIndex);
         } else {
           this.setData({ activeTool: 'text' });
+          this.syncLiveCanvasMode('text');
           this.syncTextControlsFromSelected();
+          this.scheduleStageMeasure();
           clearTextTapTimer(this);
           this.textTapState = {
             index: this.data.selectedLayerIndex,
@@ -503,9 +705,12 @@ Page({
       this.textTapState = null;
       this.setData({ draft, selectedLayerIndex: -1 });
       this.pushHistory();
-      this.render();
+      this.render({ forceSnapshot: true });
     } else if (this.touchState.moved || this.data.activeTool === 'draw' || this.data.activeTool === 'mosaic') {
       this.pushHistory();
+      if (this.data.activeTool === 'draw' || this.data.activeTool === 'mosaic') {
+        this.render({ forceSnapshot: true });
+      }
     }
     const shouldDelayToolRowsRestore =
       (this.data.activeTool === 'draw' || this.data.activeTool === 'mosaic') &&
@@ -531,24 +736,39 @@ Page({
     }
     if (shouldDelayToolRowsRestore) {
       scheduleToolRowsRestore(this);
+    } else {
+      this.scheduleStageMeasure();
     }
     this.touchState = null;
   },
 
   toCanvasPoint(touch) {
-    const rect = this.canvasRect || { left: 0, top: 0, width: wx.getSystemInfoSync().windowWidth, height: wx.getSystemInfoSync().windowWidth * 1.41015625 };
+    const logicalW = Math.max(1, this.data.canvasWidth || EDITOR_CANVAS_WIDTH);
+    const logicalH = Math.max(1, this.data.canvasHeight || BLANK_IMAGE_SIZE.height);
+    const rect = this.canvasRect || {
+      left: 0,
+      top: 0,
+      width: this.data.stageWidthPx || INITIAL_METRICS.stageWidthPx,
+      height: this.data.stageHeightPx || INITIAL_METRICS.stageHeightPx,
+    };
     const touchX = touch.x != null ? touch.x : (touch.clientX != null ? touch.clientX : touch.pageX);
     const touchY = touch.y != null ? touch.y : (touch.clientY != null ? touch.clientY : touch.pageY);
     return {
-      x: Math.max(0, Math.min(384, (touchX - rect.left) * 384 / rect.width)),
-      y: Math.max(0, Math.min(this.data.canvasHeight, (touchY - rect.top) * this.data.canvasHeight / rect.height)),
+      x: Math.max(0, Math.min(logicalW, (touchX - rect.left) * logicalW / Math.max(1, rect.width))),
+      y: Math.max(0, Math.min(logicalH, (touchY - rect.top) * logicalH / Math.max(1, rect.height))),
     };
   },
 
   buildSelectedLayerStyle(selectedLayerIndex, layerOverride) {
     const layer = layerOverride || this.data.draft.layers[selectedLayerIndex];
     if (!layer || layer.type === 'draw' || layer.type === 'mosaic') return '';
-    return layerSelectionStyle(layer, 384, this.data.canvasHeight);
+    return layerSelectionStyle(
+      layer,
+      this.data.canvasWidth || EDITOR_CANVAS_WIDTH,
+      this.data.canvasHeight,
+      this.data.stageWidthPx || INITIAL_METRICS.stageWidthPx,
+      'px'
+    );
   },
 
   getTouchDistance(touches) {
@@ -579,6 +799,7 @@ Page({
 
   async addSticker(event) {
     const src = event.currentTarget.dataset.src;
+    const logicalW = this.data.canvasWidth || EDITOR_CANVAS_WIDTH;
     let size = { width: 120, height: 120 };
     try {
       const info = await new Promise((resolve, reject) => {
@@ -588,12 +809,12 @@ Page({
           fail: reject,
         });
       });
-      size = imageStickerInitialSize(info.width, info.height, 384);
+      size = imageStickerInitialSize(info.width, info.height, logicalW);
     } catch (error) {
       console.warn('getImageInfo failed for sticker', error);
     }
     const draft = cloneDraft(this.data.draft);
-    const origin = getStickerOriginFrame(size, this.data.canvasHeight);
+    const origin = getStickerOriginFrame(size, logicalW, this.data.canvasHeight);
     draft.layers.push({
       type: 'sticker',
       src,
@@ -608,22 +829,37 @@ Page({
       draft,
       activeTool: '',
       selectedLayerIndex,
-      selectedLayerStyle: layerSelectionStyle(draft.layers[selectedLayerIndex], 384, this.data.canvasHeight),
+      selectedLayerStyle: this.buildSelectedLayerStyle(selectedLayerIndex, draft.layers[selectedLayerIndex]),
       showStickerPanel: false,
       showTopTools: true,
       showBottomTools: true,
+      useLiveCanvas: false,
     });
     scheduleSelectedLayerTimer(this, selectedLayerIndex);
     this.pushHistory();
-    await this.render();
+    this.scheduleStageMeasure();
+    await this.render({ forceSnapshot: true });
   },
 
   showStickerPanel() {
-    this.setData({ showStickerPanel: true, showTopTools: false, showBottomTools: false });
+    this.setData({
+      showStickerPanel: true,
+      showTopTools: false,
+      showBottomTools: false,
+      useLiveCanvas: false,
+    });
+    this.exportCurrentCanvasSnapshot();
   },
 
   hideStickerPanel() {
-    this.setData({ showStickerPanel: false, showTopTools: true, showBottomTools: true });
+    const nextLive = computeUseLiveCanvas(this.data.activeTool, false, this.data.showFontPanel);
+    this.setData({
+      showStickerPanel: false,
+      showTopTools: true,
+      showBottomTools: true,
+      useLiveCanvas: nextLive,
+    });
+    this.scheduleStageMeasure();
   },
 
   addText() {
@@ -635,8 +871,8 @@ Page({
         const text = normalizeTextStickerInput(result.content);
         if (!result.confirm || !text) return;
         const draft = cloneDraft(this.data.draft);
-        const size = textStickerInitialSize(text, this.data.textFontSize);
-        const origin = getStickerOriginFrame(size, this.data.canvasHeight);
+        const size = textStickerInitialSize(text, this.data.textFontSize, this.data.textFontFamily);
+        const origin = getStickerOriginFrame(size, this.data.canvasWidth, this.data.canvasHeight);
         draft.layers.push({
           type: 'text',
           text,
@@ -654,12 +890,14 @@ Page({
           draft,
           activeTool: 'text',
           selectedLayerIndex,
-          selectedLayerStyle: layerSelectionStyle(draft.layers[selectedLayerIndex], 384, this.data.canvasHeight),
+          selectedLayerStyle: this.buildSelectedLayerStyle(selectedLayerIndex, draft.layers[selectedLayerIndex]),
           showBottomTools: true,
+          useLiveCanvas: false,
         });
         scheduleSelectedLayerTimer(this, selectedLayerIndex);
         this.pushHistory();
-        await this.render();
+        this.scheduleStageMeasure();
+        await this.render({ forceSnapshot: true });
       },
     });
   },
@@ -698,7 +936,7 @@ Page({
           });
         }
         this.pushHistory();
-        await this.render();
+        await this.render({ forceSnapshot: true });
       },
     });
   },
@@ -719,11 +957,14 @@ Page({
       showFontPanel: true,
       showTopTools: false,
       showBottomTools: false,
+      useLiveCanvas: false,
       textColor: DEFAULT_TEXT_COLOR,
       textFontSize: FONT_SIZE_RANGE.defaultValue,
-      textFontFamily: 'AmericanTypewriter',
+      textFontFamily: DEFAULT_TEXT_FONT,
+      textFontLabel: getTextFontLabel(DEFAULT_TEXT_FONT),
       textStyle: 'normal',
     });
+    this.exportCurrentCanvasSnapshot();
   },
 
   openSelectedTextFontPanel() {
@@ -737,12 +978,21 @@ Page({
       showFontPanel: true,
       showTopTools: false,
       showBottomTools: false,
+      useLiveCanvas: false,
     });
+    this.exportCurrentCanvasSnapshot();
   },
 
   hideFontPanel() {
     this.fontPanelMode = 'create';
-    this.setData({ showFontPanel: false, showTopTools: true, showBottomTools: true });
+    const nextLive = computeUseLiveCanvas(this.data.activeTool, this.data.showStickerPanel, false);
+    this.setData({
+      showFontPanel: false,
+      showTopTools: true,
+      showBottomTools: true,
+      useLiveCanvas: nextLive,
+    });
+    this.scheduleStageMeasure();
   },
 
   hasSelectedTextLayer() {
@@ -753,17 +1003,19 @@ Page({
   syncTextControlsFromSelected() {
     const layer = this.data.draft.layers[this.data.selectedLayerIndex];
     if (!layer || layer.type !== 'text') return;
+    const fontFamily = layer.fontFamily || DEFAULT_TEXT_FONT;
     this.setData({
       textColor: layer.color || DEFAULT_TEXT_COLOR,
       textFontSize: layer.fontSize || 20,
-      textFontFamily: layer.fontFamily || 'AmericanTypewriter',
+      textFontFamily: fontFamily,
+      textFontLabel: getTextFontLabel(fontFamily),
       textStyle: layer.style || 'normal',
     });
   },
 
   async mutateSelectedText(mutator) {
     const index = this.data.selectedLayerIndex;
-    if (index < 0 || this.data.draft.layers[index].type !== 'text') return;
+    if (index < 0 || !this.data.draft.layers[index] || this.data.draft.layers[index].type !== 'text') return;
     const draft = cloneDraft(this.data.draft);
     const before = JSON.stringify(draft.layers[index]);
     mutator(draft.layers[index]);
@@ -777,12 +1029,13 @@ Page({
     this.textHistoryTimer = setTimeout(() => {
       this.pushHistory();
     }, 200);
-    await this.render();
+    await this.render({ forceSnapshot: true });
   },
 
   clampLayer(layer) {
     if (!layer || layer.type === 'draw' || layer.type === 'mosaic') return;
-    const maxX = 384 - Math.min(24, layer.width);
+    const logicalW = this.data.canvasWidth || EDITOR_CANVAS_WIDTH;
+    const maxX = logicalW - Math.min(24, layer.width);
     const maxY = this.data.canvasHeight - Math.min(24, layer.height);
     layer.x = Math.max(-layer.width + 24, Math.min(maxX, layer.x));
     layer.y = Math.max(-layer.height + 24, Math.min(maxY, layer.y));
@@ -811,13 +1064,17 @@ Page({
     this.fontPanelMode = 'create';
     this.setData({
       textFontFamily: fontFamily,
+      textFontLabel: getTextFontLabel(fontFamily),
       showFontPanel: false,
       showTopTools: true,
       showBottomTools: true,
+      useLiveCanvas: false,
     });
+    this.scheduleStageMeasure();
     if (isEditingSelected) {
       await this.mutateSelectedText((layer) => {
         layer.fontFamily = fontFamily;
+        resizeTextLayerToContent(layer);
       });
       return;
     }
@@ -841,11 +1098,11 @@ Page({
     draft.rotate = (draft.rotate + 90) % 360;
     this.setData({ draft });
     this.pushHistory();
-    await this.render();
+    await this.render({ forceSnapshot: true });
   },
 
   beginCrop() {
-    const bounds = { width: 384, height: this.data.canvasHeight };
+    const bounds = { width: this.data.canvasWidth || EDITOR_CANVAS_WIDTH, height: this.data.canvasHeight };
     clearSelectedLayerTimer(this);
     this.cropSessionDraft = cloneDraft(this.data.draft);
     const selectedCropRatio = this.data.selectedCropRatio || this.getInitialCropRatio(this.data.draft);
@@ -856,24 +1113,37 @@ Page({
     );
     this.setData({
       activeTool: 'crop',
+      useLiveCanvas: false,
       selectedLayerIndex: -1,
       selectedLayerStyle: '',
       selectedCropRatio,
     });
     this.setCropBox(cropBox);
+    this.exportCurrentCanvasSnapshot();
+    this.scheduleStageMeasure();
   },
 
-  updateCanvasDisplay(canvasHeight) {
-    const metrics = canvasDisplayMetrics(384, canvasHeight);
-    this.setData({
+  updateCanvasDisplay(canvasHeight, canvasWidth = this.data.canvasWidth || EDITOR_CANVAS_WIDTH) {
+    const wrap = this.wrapBounds || createInitialWrapBounds();
+    const metrics = fitStageMetrics(canvasWidth, canvasHeight, wrap.width, wrap.height);
+    const nextData = {
+      canvasWidth,
       canvasHeight,
+      stageWidthPx: metrics.stageWidthPx,
+      stageHeightPx: metrics.stageHeightPx,
       canvasStyle: metrics.canvasStyle,
       cropMaskStyle: metrics.cropMaskStyle,
-    });
-    if (this.canvasMeasureTimer) {
-      clearTimeout(this.canvasMeasureTimer);
+    };
+    this.setData(nextData);
+    if (this.data.cropBox) {
+      this.setCropBox(this.data.cropBox);
     }
-    this.canvasMeasureTimer = setTimeout(() => this.measureCanvas(), 0);
+    if (this.data.selectedLayerIndex >= 0 && this.data.selectedLayerStyle) {
+      this.setData({
+        selectedLayerStyle: this.buildSelectedLayerStyle(this.data.selectedLayerIndex),
+      });
+    }
+    this.scheduleStageMeasure();
   },
 
   async cancelCrop() {
@@ -881,12 +1151,15 @@ Page({
     this.cropSessionDraft = null;
     this.setData({
       activeTool: '',
+      useLiveCanvas: false,
       draft: restoredDraft,
       cropBox: null,
       cropBoxStyle: '',
       selectedCropRatio: this.getInitialCropRatio(restoredDraft),
     });
-    await this.render();
+    this.updateUndoRedoState('');
+    this.scheduleStageMeasure();
+    await this.render({ forceSnapshot: true });
   },
 
   async resetCrop() {
@@ -897,27 +1170,31 @@ Page({
       draft,
       selectedCropRatio,
     });
-    const bounds = { width: 384, height: this.data.canvasHeight };
+    await this.render({ forceSnapshot: true });
+    const bounds = { width: this.data.canvasWidth || EDITOR_CANVAS_WIDTH, height: this.data.canvasHeight };
     this.setCropBox(
       selectedCropRatio === 'custom'
         ? { x: 0, y: 0, width: bounds.width, height: bounds.height }
         : this.getCenteredCropBoxForRatio(bounds, this.getCropRatio(selectedCropRatio))
     );
-    await this.render();
   },
 
   setCropBox(rect) {
-    const bounds = { width: 384, height: this.data.canvasHeight };
+    const logicalW = this.data.canvasWidth || EDITOR_CANVAS_WIDTH;
+    const logicalH = this.data.canvasHeight || BLANK_IMAGE_SIZE.height;
+    const bounds = { width: logicalW, height: logicalH };
     const cropBox = this.normalizeCropBox(rect, bounds, this.data.selectedCropRatio, rect.edge);
-    const ratio = 702 / 384;
+    const scaleX = this.stageScaleX();
+    const scaleY = this.stageScaleY();
     this.setData({
       cropBox,
-      cropBoxStyle: `left:${Math.round(cropBox.x * ratio)}rpx;top:${Math.round(cropBox.y * ratio)}rpx;width:${Math.round(cropBox.width * ratio)}rpx;height:${Math.round(cropBox.height * ratio)}rpx;`,
+      cropBoxStyle: `left:${Math.round(cropBox.x * scaleX)}px;top:${Math.round(cropBox.y * scaleY)}px;width:${Math.round(cropBox.width * scaleX)}px;height:${Math.round(cropBox.height * scaleY)}px;`,
     });
   },
 
   cropTouchStart(event) {
     if (this.isInteractionPanelOpen()) return;
+    this.measureCanvas();
     const point = this.toCanvasPoint(event.touches[0]);
     this.cropTouchState = {
       last: point,
@@ -929,6 +1206,7 @@ Page({
 
   cropHandleTouchStart(event) {
     if (this.isInteractionPanelOpen()) return;
+    this.measureCanvas();
     const point = this.toCanvasPoint(event.touches[0]);
     this.cropTouchState = {
       last: point,
@@ -945,9 +1223,10 @@ Page({
     const dx = point.x - (this.cropTouchState.last ? this.cropTouchState.last.x : point.x);
     const dy = point.y - (this.cropTouchState.last ? this.cropTouchState.last.y : point.y);
     this.cropTouchState.last = point;
+    const bounds = { width: this.data.canvasWidth || EDITOR_CANVAS_WIDTH, height: this.data.canvasHeight };
     const cropBox = this.cropTouchState.edge
       ? this.resizeCropBoxFromHandle(this.cropTouchState.startBox || this.data.cropBox, this.cropTouchState.edge, point)
-      : moveRect(this.data.cropBox, dx, dy, { width: 384, height: this.data.canvasHeight });
+      : moveRect(this.data.cropBox, dx, dy, bounds);
     this.setCropBox(cropBox);
   },
 
@@ -962,7 +1241,7 @@ Page({
 
   selectCropRatio(event) {
     const selectedCropRatio = event.currentTarget.dataset.ratio;
-    const bounds = { width: 384, height: this.data.canvasHeight };
+    const bounds = { width: this.data.canvasWidth || EDITOR_CANVAS_WIDTH, height: this.data.canvasHeight };
     this.setData({ selectedCropRatio });
     if (!this.data.cropBox) {
       this.beginCrop();
@@ -977,6 +1256,13 @@ Page({
 
   async applyCrop() {
     clearTimeout(this.adjustHistoryTimer);
+    let loadingShown = true;
+    const hideLoadingOnce = () => {
+      if (loadingShown) {
+        loadingShown = false;
+        wx.hideLoading();
+      }
+    };
     wx.showLoading({ title: '裁剪中' });
     const originalDraft = cloneDraft(this.data.draft);
     try {
@@ -987,7 +1273,9 @@ Page({
       this.setData({ draft: exportDraft });
       await this.render();
       const query = await this.getEditorCanvas();
-      const cropBox = this.data.cropBox || { x: 0, y: 0, width: query.node.width || EDITOR_CANVAS_WIDTH, height: query.node.height || BLANK_IMAGE_SIZE.height };
+      const logicalW = query.node.width || this.data.canvasWidth || EDITOR_CANVAS_WIDTH;
+      const logicalH = query.node.height || this.data.canvasHeight || BLANK_IMAGE_SIZE.height;
+      const cropBox = this.data.cropBox || { x: 0, y: 0, width: logicalW, height: logicalH };
       const file = await exportCropCanvas(this, '#editorCanvas', {
         x: cropBox.x,
         y: cropBox.y,
@@ -995,7 +1283,7 @@ Page({
         height: cropBox.height,
         isCircle: this.data.selectedCropRatio === 'circle',
       });
-      const cropScale = 384 / Math.max(1, cropBox.width);
+      const cropScale = EDITOR_CANVAS_WIDTH / Math.max(1, cropBox.width);
       const croppedCanvasHeight = Math.max(1, Math.round(cropBox.height * cropScale));
       const croppedLayers = originalDraft.layers.map((layer) => remapLayerForCrop(layer, cropBox, { scale: cropScale }));
       const draft = {
@@ -1007,36 +1295,54 @@ Page({
         filter: '',
         layers: croppedLayers,
       };
+      if (this.renderCache) {
+        this.renderCache.sourcePath = '';
+        this.renderCache.imageInfo = null;
+        this.renderCache.sourceImage = null;
+        this.renderCache.basePixelsKey = '';
+        this.renderCache.basePixelsData = null;
+      }
+      const wrap = this.wrapBounds || createInitialWrapBounds();
+      const metrics = fitStageMetrics(EDITOR_CANVAS_WIDTH, croppedCanvasHeight, wrap.width, wrap.height);
       this.setData({
         sourcePath: file.tempFilePath,
+        previewSnapshotPath: file.tempFilePath,
         draft,
         selectedLayerIndex: -1,
         activeTool: '',
+        useLiveCanvas: false,
         cropBox: null,
         cropBoxStyle: '',
         selectedCropRatio: this.getInitialCropRatio(draft),
         brightness: 0,
         contrast: 0,
         saturation: 0,
+        canvasWidth: EDITOR_CANVAS_WIDTH,
         canvasHeight: croppedCanvasHeight,
-        canvasStyle: canvasDisplayMetrics(384, croppedCanvasHeight).canvasStyle,
-        cropMaskStyle: canvasDisplayMetrics(384, croppedCanvasHeight).cropMaskStyle,
+        stageWidthPx: metrics.stageWidthPx,
+        stageHeightPx: metrics.stageHeightPx,
+        canvasStyle: metrics.canvasStyle,
+        cropMaskStyle: metrics.cropMaskStyle,
         history: [cloneDraft(draft)],
         historyIndex: 0,
       });
       this.cropSessionDraft = null;
-      await this.render();
+      this.updateUndoRedoState('');
+      this.scheduleStageMeasure();
+      await this.render({ forceSnapshot: true });
+      hideLoadingOnce();
     } catch (error) {
       this.setData({ draft: originalDraft });
       try {
-        await this.render();
+        await this.render({ forceSnapshot: true });
       } catch (renderError) {
         console.error(renderError);
       }
+      hideLoadingOnce();
       wx.showToast({ title: '裁剪失败', icon: 'none' });
       console.error(error);
     } finally {
-      wx.hideLoading();
+      hideLoadingOnce();
     }
   },
 
@@ -1048,9 +1354,9 @@ Page({
     }
     const draft = cloneDraft(this.data.draft);
     draft.filter = filter;
-    this.setData({ draft, activeTool: 'filter' });
+    this.setData({ draft, activeTool: 'filter', useLiveCanvas: false });
     this.pushHistory();
-    await this.render();
+    await this.render({ forceSnapshot: true });
   },
 
   getInitialCropRatio(draft) {
@@ -1106,7 +1412,7 @@ Page({
   },
 
   resizeCropBoxFromHandle(startBox, edge, point) {
-    const bounds = { width: 384, height: this.data.canvasHeight };
+    const bounds = { width: this.data.canvasWidth || EDITOR_CANVAS_WIDTH, height: this.data.canvasHeight };
     const start = startBox || this.data.cropBox || centeredCropRect(bounds);
     let x = start.x;
     let y = start.y;
@@ -1132,7 +1438,7 @@ Page({
     return { x, y, width, height, edge };
   },
 
-  applyCropRatio(rect, ratio, bounds = { width: 384, height: this.data.canvasHeight }) {
+  applyCropRatio(rect, ratio, bounds = { width: this.data.canvasWidth || EDITOR_CANVAS_WIDTH, height: this.data.canvasHeight }) {
     const centerX = rect.x + rect.width / 2;
     const centerY = rect.y + rect.height / 2;
     let width = rect.width;
@@ -1196,30 +1502,33 @@ Page({
   },
 
   async rotateCropDraft() {
+    const previousWidth = Math.max(1, Number(this.data.canvasWidth || EDITOR_CANVAS_WIDTH));
     const previousHeight = Math.max(1, Number(this.data.canvasHeight || BLANK_IMAGE_SIZE.height));
     const draft = cloneDraft(this.data.draft);
     const oldRotate = draft.rotate || 0;
     const nextRotate = (oldRotate + 270) % 360;
-    const nextHeight = Math.max(1, Math.round(384 * 384 / previousHeight));
-    const scale = nextHeight / 384;
+    const nextHeight = Math.max(1, Math.round(EDITOR_CANVAS_WIDTH * previousWidth / previousHeight));
+    const scale = nextHeight / previousWidth;
     const selectedCropRatio = this.data.selectedCropRatio || 'custom';
     draft.rotate = nextRotate;
-    draft.layers = (draft.layers || []).map((layer) => scaleLayer(layer, scale));
+    draft.layers = (draft.layers || []).map((layer) => rotateLayerCCW90(layer, previousWidth, previousHeight, scale));
     this.setData({ draft });
-    await this.render();
+    await this.render({ forceSnapshot: true });
     if (this.data.canvasHeight !== nextHeight) {
-      this.updateCanvasDisplay(nextHeight);
+      this.updateCanvasDisplay(nextHeight, EDITOR_CANVAS_WIDTH);
     }
     if (selectedCropRatio === 'custom' || selectedCropRatio === '1:1' || selectedCropRatio === 'circle') {
-      const cropBox = this.data.cropBox || { x: 0, y: 0, width: 384, height: previousHeight };
+      const cropBox = this.data.cropBox || { x: 0, y: 0, width: previousWidth, height: previousHeight };
       this.setCropBox({
         x: Math.round(cropBox.y * scale),
-        y: Math.round((384 - cropBox.x - cropBox.width) * scale),
+        y: Math.round((previousWidth - cropBox.x - cropBox.width) * scale),
         width: Math.round(cropBox.height * scale),
         height: Math.round(cropBox.width * scale),
       });
     } else {
-      this.setCropBox(this.getCenteredCropBoxForRatio({ width: 384, height: nextHeight }, this.getCropRatio(selectedCropRatio)));
+      this.setCropBox(
+        this.getCenteredCropBoxForRatio({ width: EDITOR_CANVAS_WIDTH, height: this.data.canvasHeight }, this.getCropRatio(selectedCropRatio))
+      );
     }
   },
 
@@ -1250,7 +1559,7 @@ Page({
       contrast: key === 'contrast' ? value : this.data.contrast,
       saturation: key === 'saturation' ? value : this.data.saturation,
     });
-    await this.render();
+    await this.render({ forceSnapshot: true });
     clearTimeout(this.adjustHistoryTimer);
     this.adjustHistoryTimer = setTimeout(() => {
       this.pushHistory();
@@ -1278,21 +1587,27 @@ Page({
         draft,
         historyIndex: Math.max(0, this.data.historyIndex - 1),
       });
-      this.updatePathUndoRedoState();
-      await this.render();
+      this.updateUndoRedoState();
+      await this.render({ forceSnapshot: true });
       return;
     }
     if (this.data.historyIndex <= 0) return;
     const historyIndex = this.data.historyIndex - 1;
     const draft = cloneDraft(this.data.history[historyIndex]);
+    clearSelectedLayerTimer(this);
+    const activeAdjust = this.data.selectedAdjustTool || 'brightness';
     this.setData({
       historyIndex,
       draft,
+      selectedLayerIndex: -1,
+      selectedLayerStyle: '',
       brightness: modelAdjustValueToSlider(draft.brightness),
       contrast: modelAdjustValueToSlider(draft.contrast),
       saturation: modelAdjustValueToSlider(draft.saturation),
+      adjustValue: modelAdjustValueToSlider(draft[activeAdjust] || 0),
     });
-    await this.render();
+    this.updateUndoRedoState();
+    await this.render({ forceSnapshot: true });
   },
 
   async redo() {
@@ -1307,21 +1622,27 @@ Page({
         draft,
         historyIndex: Math.min(this.data.history.length - 1, this.data.historyIndex + 1),
       });
-      this.updatePathUndoRedoState();
-      await this.render();
+      this.updateUndoRedoState();
+      await this.render({ forceSnapshot: true });
       return;
     }
     if (this.data.historyIndex >= this.data.history.length - 1) return;
     const historyIndex = this.data.historyIndex + 1;
     const draft = cloneDraft(this.data.history[historyIndex]);
+    clearSelectedLayerTimer(this);
+    const activeAdjust = this.data.selectedAdjustTool || 'brightness';
     this.setData({
       historyIndex,
       draft,
+      selectedLayerIndex: -1,
+      selectedLayerStyle: '',
       brightness: modelAdjustValueToSlider(draft.brightness),
       contrast: modelAdjustValueToSlider(draft.contrast),
       saturation: modelAdjustValueToSlider(draft.saturation),
+      adjustValue: modelAdjustValueToSlider(draft[activeAdjust] || 0),
     });
-    await this.render();
+    this.updateUndoRedoState();
+    await this.render({ forceSnapshot: true });
   },
 
   async deleteSelected() {
@@ -1332,9 +1653,16 @@ Page({
     clearTextTapTimer(this);
     clearSelectedLayerTimer(this);
     this.textTapState = null;
-    this.setData({ draft, selectedLayerIndex: -1, selectedLayerStyle: '' });
+    const nextTool = this.data.activeTool === 'text' ? '' : this.data.activeTool;
+    this.setData({
+      draft,
+      activeTool: nextTool,
+      selectedLayerIndex: -1,
+      selectedLayerStyle: '',
+    });
     this.pushHistory();
-    await this.render();
+    this.scheduleStageMeasure();
+    await this.render({ forceSnapshot: true });
   },
 
   cancel() {
@@ -1349,17 +1677,28 @@ Page({
     clearTextTapTimer(this);
     this.textTapState = null;
     let loadingShown = false;
+    const hideLoadingOnce = () => {
+      if (loadingShown) {
+        loadingShown = false;
+        wx.hideLoading();
+      }
+    };
     try {
       const draft = cloneDraft(this.data.draft);
-      if (!draftHasEdit(draft, { width: 384, height: this.data.canvasHeight })) {
+      if (!draftHasEdit(draft, { width: this.data.canvasWidth || EDITOR_CANVAS_WIDTH, height: this.data.canvasHeight })) {
         Object.assign(app.globalData, createEditorCommitState(this.data.sourcePath, this.data.sourcePath, null));
         wx.navigateBack();
         return;
       }
       wx.showLoading({ title: '保存中' });
       loadingShown = true;
+      await this.render();
       const query = await this.getEditorCanvas();
-      const file = await exportCanvas(query.node, query.node.width || EDITOR_CANVAS_WIDTH, query.node.height || BLANK_IMAGE_SIZE.height);
+      const file = await exportCanvas(
+        query.node,
+        query.node.width || this.data.canvasWidth || EDITOR_CANVAS_WIDTH,
+        query.node.height || this.data.canvasHeight || BLANK_IMAGE_SIZE.height
+      );
       let flattenedPath = file.tempFilePath;
       if (typeof wx.compressImage === 'function') {
         try {
@@ -1377,16 +1716,25 @@ Page({
         }
       }
       Object.assign(app.globalData, createEditorCommitState(this.data.sourcePath, flattenedPath, draft));
+      hideLoadingOnce();
       wx.navigateBack();
     } catch (error) {
+      hideLoadingOnce();
       wx.showToast({ title: '保存失败', icon: 'none' });
       console.error(error);
     } finally {
-      if (loadingShown) wx.hideLoading();
+      hideLoadingOnce();
     }
   },
 
   getEditorCanvas() {
+    if (this.renderCache && this.renderCache.canvas) {
+      return Promise.resolve({
+        node: this.renderCache.canvas,
+        width: this.renderCache.canvas.width,
+        height: this.renderCache.canvas.height,
+      });
+    }
     return new Promise((resolve, reject) => {
       wx.createSelectorQuery()
         .in(this)

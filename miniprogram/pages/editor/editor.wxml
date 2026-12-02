@@ -1,43 +1,56 @@
 <view class="editor-page">
   <view class="topbar" wx:if="{{showTopTools}}">
     <button class="top-button icon-top-button" bindtap="cancel">
-      <text class="topbar-icon retake-icon">
-        <text class="retake-arrow"></text>
-      </text>
+      <text class="topbar-icon retake-icon"></text>
     </button>
-    <view class="history" wx:if="{{activeTool === 'draw' || activeTool === 'mosaic'}}">
-      <button class="round-button" bindtap="undo" disabled="{{pathUndoDisabled}}">
-        <text class="topbar-icon undo-icon">
-          <text class="history-arrow"></text>
-        </text>
-      </button>
-      <button class="round-button" bindtap="redo" disabled="{{pathRedoDisabled}}">
-        <text class="topbar-icon redo-icon">
-          <text class="history-arrow"></text>
-        </text>
+    <view class="topbar-center">
+      <view class="history" wx:if="{{activeTool !== 'crop'}}">
+        <button class="round-button" bindtap="undo" disabled="{{undoDisabled}}">
+          <text class="topbar-icon undo-icon"></text>
+        </button>
+        <button class="round-button" bindtap="redo" disabled="{{redoDisabled}}">
+          <text class="topbar-icon redo-icon"></text>
+        </button>
+      </view>
+      <button wx:if="{{selectedLayerIndex >= 0 && activeTool !== 'crop'}}" class="delete-layer-button" bindtap="deleteSelected">
+        <text class="topbar-icon delete-layer-icon"></text>
+        <text class="delete-layer-text">删除</text>
       </button>
     </view>
     <button class="done-button" bindtap="finish">完成</button>
   </view>
 
   <view class="canvas-wrap">
-    <view class="canvas-stage" style="{{canvasStyle}}">
+    <view
+      class="canvas-stage"
+      style="{{canvasStyle}}"
+      bindtouchstart="touchStart"
+      bindtouchmove="touchMove"
+      bindtouchend="touchEnd"
+    >
+      <image
+        wx:if="{{!useLiveCanvas && (previewSnapshotPath || sourcePath)}}"
+        class="editor-preview-image"
+        src="{{previewSnapshotPath || sourcePath}}"
+        mode="scaleToFill"
+      />
       <canvas
         type="2d"
         id="editorCanvas"
-        class="editor-canvas"
-        bindtouchstart="touchStart"
-        bindtouchmove="touchMove"
-        bindtouchend="touchEnd"
+        class="editor-canvas {{useLiveCanvas ? '' : 'is-offscreen'}}"
       ></canvas>
       <view wx:if="{{activeTool === 'crop'}}" class="crop-mask" style="{{cropMaskStyle}}">
         <view
-          class="crop-box"
+          class="crop-box {{selectedCropRatio === 'circle' ? 'is-circle' : ''}}"
           style="{{cropBoxStyle}}"
-          bindtouchstart="cropTouchStart"
-          bindtouchmove="cropTouchMove"
-          bindtouchend="cropTouchEnd"
+          catchtouchstart="cropTouchStart"
+          catchtouchmove="cropTouchMove"
+          catchtouchend="cropTouchEnd"
         >
+          <view class="crop-grid-line vertical v1"></view>
+          <view class="crop-grid-line vertical v2"></view>
+          <view class="crop-grid-line horizontal h1"></view>
+          <view class="crop-grid-line horizontal h2"></view>
           <view class="crop-edge top" catchtouchstart="cropHandleTouchStart" catchtouchmove="cropHandleTouchMove" catchtouchend="cropTouchEnd" data-edge="top"></view>
           <view class="crop-edge right" catchtouchstart="cropHandleTouchStart" catchtouchmove="cropHandleTouchMove" catchtouchend="cropTouchEnd" data-edge="right"></view>
           <view class="crop-edge bottom" catchtouchstart="cropHandleTouchStart" catchtouchmove="cropHandleTouchMove" catchtouchend="cropTouchEnd" data-edge="bottom"></view>
@@ -49,13 +62,7 @@
         </view>
       </view>
       <view wx:if="{{showTrashBin}}" class="trash-bin {{trashBinActive ? 'active' : ''}}" style="{{trashBinStyle}}">
-        <text class="trash-icon">
-          <text class="trash-lid"></text>
-          <text class="trash-body">
-            <text class="trash-rib rib-left"></text>
-            <text class="trash-rib rib-right"></text>
-          </text>
-        </text>
+        <text class="trash-icon"></text>
       </view>
       <view wx:if="{{selectedLayerStyle}}" class="selected-layer-frame" style="{{selectedLayerStyle}}"></view>
     </view>
@@ -70,13 +77,7 @@
         data-adjust="{{item.value}}"
         bindtap="selectAdjustTool"
       >
-        <text class="adjust-tool-icon adjust-icon-{{item.value}}">
-          <text class="adjust-icon-line line-a"></text>
-          <text class="adjust-icon-line line-b"></text>
-          <text class="adjust-icon-line line-c"></text>
-          <text class="adjust-icon-dot dot-a"></text>
-          <text class="adjust-icon-dot dot-b"></text>
-        </text>
+        <text class="adjust-tool-icon adjust-icon-{{item.value}}"></text>
         <text class="adjust-tool-label">{{item.label}}</text>
       </button>
     </scroll-view>
@@ -102,10 +103,7 @@
     <view class="sticker-panel-header">
       <text>贴纸</text>
       <button class="panel-close-button" bindtap="hideStickerPanel">
-        <text class="panel-close-icon sticker-panel-close">
-          <text class="panel-close-line line-a"></text>
-          <text class="panel-close-line line-b"></text>
-        </text>
+        <text class="panel-close-icon sticker-panel-close"></text>
       </button>
     </view>
     <scroll-view class="sticker-panel-body" scroll-y>
@@ -147,20 +145,18 @@
     </view>
     <view class="text-panel-row">
       <button class="filter-option" bindtap="editSelectedTextContent">内容</button>
-      <button class="filter-option" data-mode="edit" bindtap="showFontPanel">{{textFontFamily}}</button>
+      <button class="filter-option" data-mode="edit" bindtap="showFontPanel">{{textFontLabel}}</button>
       <button class="filter-option {{textStyle === 'bg' ? 'selected' : ''}}" bindtap="toggleTextStyle">背景</button>
+      <button wx:if="{{selectedLayerIndex >= 0}}" class="filter-option danger-option" bindtap="deleteSelected">删除</button>
     </view>
   </view>
 
   <view class="font-panel-mask" wx:if="{{showFontPanel}}" bindtap="hideFontPanel"></view>
   <view class="font-panel {{showFontPanel ? 'visible' : ''}}">
     <view class="font-panel-header">
-      <text>字体</text>
+      <text>字体风格</text>
       <button class="panel-close-button" bindtap="hideFontPanel">
-        <text class="panel-close-icon font-panel-close">
-          <text class="panel-close-line line-a"></text>
-          <text class="panel-close-line line-b"></text>
-        </text>
+        <text class="panel-close-icon font-panel-close"></text>
       </button>
     </view>
     <view class="font-panel-row text-style-row">
@@ -183,13 +179,16 @@
       <text class="font-value tabular-nums">{{textFontSize}}</text>
     </view>
     <scroll-view class="font-panel-body" scroll-y>
-      <button
-        wx:for="{{fontFamilies}}"
-        wx:key="name"
-        class="filter-option font-panel-item {{textFontFamily === item.value ? 'selected' : ''}}"
-        data-font="{{item.value}}"
-        bindtap="selectTextFont"
-      >{{item.name}}</button>
+      <view class="font-panel-grid">
+        <button
+          wx:for="{{fontFamilies}}"
+          wx:key="value"
+          class="filter-option font-panel-item {{textFontFamily === item.value ? 'selected' : ''}}"
+          style="{{item.previewStyle}}"
+          data-font="{{item.value}}"
+          bindtap="selectTextFont"
+        >{{item.name}}</button>
+      </view>
     </scroll-view>
   </view>
 
@@ -205,23 +204,16 @@
     </scroll-view>
     <view class="crop-actions">
       <button class="crop-icon-button" bindtap="cancelCrop">
-        <text class="crop-action-icon crop-cancel-icon">
-          <text class="crop-icon-line line-a"></text>
-          <text class="crop-icon-line line-b"></text>
-        </text>
+        <text class="crop-action-icon crop-cancel-icon"></text>
       </button>
-      <button class="filter-option" bindtap="resetCrop">还原</button>
-      <button class="crop-icon-button" bindtap="rotateImage">
-        <text class="crop-action-icon crop-rotate-icon">
-          <text class="crop-icon-line line-a"></text>
-          <text class="crop-icon-line line-b"></text>
-          <text class="crop-icon-arrow"></text>
-        </text>
-      </button>
+      <view class="crop-actions-center">
+        <button class="filter-option crop-reset-button" bindtap="resetCrop">还原</button>
+        <button class="crop-icon-button" bindtap="rotateImage">
+          <text class="crop-action-icon crop-rotate-icon"></text>
+        </button>
+      </view>
       <button class="crop-icon-button selected" bindtap="applyCrop">
-        <text class="crop-action-icon crop-done-icon">
-          <text class="crop-icon-line line-a"></text>
-        </text>
+        <text class="crop-action-icon crop-done-icon"></text>
       </button>
     </view>
   </view>
@@ -234,13 +226,7 @@
       data-tool="{{item.value}}"
       bindtap="selectTool"
     >
-      <text class="tool-icon tool-icon-{{item.value}}">
-        <text class="tool-icon-line line-a"></text>
-        <text class="tool-icon-line line-b"></text>
-        <text class="tool-icon-line line-c"></text>
-        <text class="tool-icon-dot dot-a"></text>
-        <text class="tool-icon-dot dot-b"></text>
-      </text>
+      <text class="tool-icon tool-icon-{{item.value}}"></text>
       <text class="tool-label">{{item.label}}</text>
     </button>
   </view>
