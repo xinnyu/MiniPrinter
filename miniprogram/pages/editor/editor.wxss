@@ -1,37 +1,54 @@
 .editor-page {
-  min-height: 100vh;
-  background: #111111;
-  color: #ffffff;
+  height: 100vh;
+  background: #121211;
+  color: #f4f3ef;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 .topbar {
-  height: 112rpx;
+  flex: 0 0 auto;
+  height: 104rpx;
   padding: env(safe-area-inset-top) 24rpx 0;
   box-sizing: content-box;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  background: #181816;
+  border-bottom: 2rpx solid rgba(255, 255, 255, 0.07);
 }
 
 .top-button,
 .done-button,
 .round-button {
-  color: #ffffff;
-  background: rgba(255, 255, 255, 0.16);
+  color: #f4f3ef;
+  background: rgba(255, 255, 255, 0.09);
+  border: 2rpx solid rgba(255, 255, 255, 0.1);
   border-radius: 999rpx;
-  padding: 14rpx 24rpx;
+  padding: 14rpx 28rpx;
+  font-size: 26rpx;
+  font-weight: 600;
   line-height: 1.2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .done-button {
-  background: #16a34a;
+  background: #ea580c;
+  border-color: #ea580c;
+  color: #ffffff;
+  box-shadow: 0 6rpx 18rpx rgba(234, 88, 12, 0.3);
+}
+
+.round-button[disabled] {
+  opacity: 0.32;
 }
 
 .icon-top-button {
-  width: 70rpx;
-  height: 70rpx;
+  width: 72rpx;
+  height: 72rpx;
   padding: 0;
 }
 
@@ -134,16 +151,20 @@
 
 .canvas-wrap {
   flex: 1;
+  min-height: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
   position: relative;
+  padding: 18rpx 16rpx;
+  box-sizing: border-box;
 }
 
 .canvas-stage {
   position: relative;
   flex: 0 0 auto;
+  box-shadow: 0 18rpx 48rpx rgba(0, 0, 0, 0.55);
 }
 
 .editor-canvas {
@@ -283,7 +304,7 @@
   position: absolute;
   width: 30rpx;
   height: 30rpx;
-  border-color: #22c55e;
+  border-color: #ea580c;
   z-index: 2;
 }
 
@@ -325,34 +346,36 @@
 .crop-corner.lt {
   left: -4rpx;
   top: -4rpx;
-  border-left: 8rpx solid #22c55e;
-  border-top: 8rpx solid #22c55e;
+  border-left: 8rpx solid #ea580c;
+  border-top: 8rpx solid #ea580c;
 }
 
 .crop-corner.rt {
   right: -4rpx;
   top: -4rpx;
-  border-right: 8rpx solid #22c55e;
-  border-top: 8rpx solid #22c55e;
+  border-right: 8rpx solid #ea580c;
+  border-top: 8rpx solid #ea580c;
 }
 
 .crop-corner.lb {
   left: -4rpx;
   bottom: -4rpx;
-  border-left: 8rpx solid #22c55e;
-  border-bottom: 8rpx solid #22c55e;
+  border-left: 8rpx solid #ea580c;
+  border-bottom: 8rpx solid #ea580c;
 }
 
 .crop-corner.rb {
   right: -4rpx;
   bottom: -4rpx;
-  border-right: 8rpx solid #22c55e;
-  border-bottom: 8rpx solid #22c55e;
+  border-right: 8rpx solid #ea580c;
+  border-bottom: 8rpx solid #ea580c;
 }
 
 .adjust-panel {
-  padding: 12rpx 28rpx;
-  background: rgba(0, 0, 0, 0.75);
+  flex: 0 0 auto;
+  padding: 16rpx 24rpx 12rpx;
+  background: #1b1b19;
+  border-top: 2rpx solid rgba(255, 255, 255, 0.08);
 }
 
 .adjust-strip {
@@ -367,20 +390,23 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-width: 112rpx;
-  height: 82rpx;
+  min-width: 116rpx;
+  height: 84rpx;
   margin-right: 14rpx;
-  border-radius: 14rpx;
-  background: rgba(255, 255, 255, 0.14);
-  color: #ffffff;
+  border-radius: 16rpx;
+  background: rgba(255, 255, 255, 0.08);
+  border: 2rpx solid rgba(255, 255, 255, 0.06);
+  color: #e5e4df;
   font-size: 22rpx;
   line-height: 1;
-  padding: 6rpx 14rpx;
-  gap: 7rpx;
+  padding: 6rpx 16rpx;
+  gap: 8rpx;
 }
 
 .adjust-option.selected {
-  background: #2563eb;
+  background: #ea580c;
+  border-color: #ea580c;
+  color: #ffffff;
 }
 
 .adjust-tool-icon {
@@ -491,29 +517,33 @@
 }
 
 .option-strip {
+  flex: 0 0 auto;
   white-space: nowrap;
   height: 98rpx;
-  padding: 16rpx 20rpx 0;
+  padding: 16rpx 24rpx 0;
   box-sizing: border-box;
-  background: rgba(0, 0, 0, 0.75);
+  background: #1b1b19;
+  border-top: 2rpx solid rgba(255, 255, 255, 0.08);
 }
 
 .color-dot {
   display: inline-block;
-  width: 58rpx;
-  height: 58rpx;
+  width: 54rpx;
+  height: 54rpx;
   border-radius: 50%;
   margin-right: 20rpx;
-  border: 4rpx solid rgba(255, 255, 255, 0.35);
+  border: 4rpx solid rgba(255, 255, 255, 0.24);
+  box-sizing: border-box;
 }
 
 .color-dot.selected {
-  border-color: #ffffff;
+  border-color: #ea580c;
+  box-shadow: 0 0 0 3rpx #ffffff;
 }
 
 .color-dot.compact {
-  width: 48rpx;
-  height: 48rpx;
+  width: 46rpx;
+  height: 46rpx;
   margin-right: 14rpx;
 }
 
@@ -525,23 +555,29 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 128rpx;
+  min-width: 120rpx;
   height: 62rpx;
   margin-right: 14rpx;
   border-radius: 14rpx;
-  background: rgba(255, 255, 255, 0.14);
-  color: #ffffff;
-  font-size: 24rpx;
-  padding: 0 18rpx;
+  background: rgba(255, 255, 255, 0.09);
+  border: 2rpx solid rgba(255, 255, 255, 0.07);
+  color: #f4f3ef;
+  font-size: 23rpx;
+  font-weight: 500;
+  padding: 0 20rpx;
 }
 
 .filter-option.selected {
-  background: #2563eb;
+  background: #ea580c;
+  border-color: #ea580c;
+  color: #ffffff;
 }
 
 .text-panel {
-  padding: 12rpx 20rpx;
-  background: rgba(0, 0, 0, 0.75);
+  flex: 0 0 auto;
+  padding: 14rpx 24rpx;
+  background: #1b1b19;
+  border-top: 2rpx solid rgba(255, 255, 255, 0.08);
 }
 
 .text-panel-row {
@@ -595,12 +631,16 @@
   left: 0;
   right: 0;
   bottom: 0;
-  height: 500rpx;
+  height: calc(520rpx + env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom);
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   transform: translateY(100%);
   transition: transform 0.2s ease;
-  background: rgba(17, 17, 17, 0.96);
+  background: #1b1b19;
+  border-top: 2rpx solid rgba(255, 255, 255, 0.1);
+  border-radius: 26rpx 26rpx 0 0;
   z-index: 21;
 }
 
@@ -690,10 +730,14 @@
   left: 0;
   right: 0;
   bottom: 0;
-  height: 400rpx;
+  height: calc(430rpx + env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom);
+  box-sizing: border-box;
   transform: translateY(100%);
   transition: transform 0.2s ease;
-  background: rgba(17, 17, 17, 0.96);
+  background: #1b1b19;
+  border-top: 2rpx solid rgba(255, 255, 255, 0.1);
+  border-radius: 26rpx 26rpx 0 0;
   z-index: 21;
 }
 
@@ -730,14 +774,16 @@
 }
 
 .crop-panel {
-  padding: 12rpx 20rpx;
-  background: rgba(0, 0, 0, 0.75);
+  flex: 0 0 auto;
+  padding: 16rpx 24rpx 14rpx;
+  background: #1b1b19;
+  border-top: 2rpx solid rgba(255, 255, 255, 0.08);
 }
 
 .crop-ratio-strip {
   white-space: nowrap;
   height: 82rpx;
-  margin-bottom: 12rpx;
+  margin-bottom: 10rpx;
   box-sizing: border-box;
 }
 
@@ -745,23 +791,26 @@
   display: flex;
   justify-content: flex-end;
   gap: 14rpx;
-  padding-top: 10rpx;
+  padding-top: 8rpx;
 }
 
 .crop-icon-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 62rpx;
-  height: 62rpx;
-  border-radius: 14rpx;
-  background: rgba(255, 255, 255, 0.14);
-  color: #ffffff;
+  width: 66rpx;
+  height: 66rpx;
+  border-radius: 16rpx;
+  background: rgba(255, 255, 255, 0.09);
+  border: 2rpx solid rgba(255, 255, 255, 0.08);
+  color: #f4f3ef;
   padding: 0;
 }
 
 .crop-icon-button.selected {
-  background: #2563eb;
+  background: #ea580c;
+  border-color: #ea580c;
+  color: #ffffff;
 }
 
 .crop-action-icon {
@@ -838,25 +887,29 @@
 }
 
 .bottom-tools {
-  height: 112rpx;
-  padding: 12rpx 14rpx calc(12rpx + env(safe-area-inset-bottom));
+  flex: 0 0 auto;
+  height: 114rpx;
+  padding: 12rpx 16rpx calc(16rpx + env(safe-area-inset-bottom));
   display: flex;
   align-items: center;
   gap: 10rpx;
-  background: #050505;
+  background: #141413;
+  border-top: 2rpx solid rgba(255, 255, 255, 0.08);
   overflow-x: auto;
   box-sizing: content-box;
 }
 
 .tool {
   flex: 0 0 auto;
-  min-width: 92rpx;
+  min-width: 90rpx;
   height: 88rpx;
-  border-radius: 14rpx;
-  background: rgba(255, 255, 255, 0.12);
-  color: #ffffff;
-  padding: 8rpx 14rpx 6rpx;
-  font-size: 22rpx;
+  border-radius: 16rpx;
+  background: rgba(255, 255, 255, 0.07);
+  border: 2rpx solid rgba(255, 255, 255, 0.06);
+  color: #d6d3cb;
+  padding: 8rpx 12rpx 6rpx;
+  font-size: 21rpx;
+  font-weight: 500;
   line-height: 1;
   display: inline-flex;
   flex-direction: column;
@@ -866,7 +919,9 @@
 }
 
 .tool.active {
-  background: #2563eb;
+  background: #ea580c;
+  border-color: #ea580c;
+  color: #ffffff;
 }
 
 .tool-icon {

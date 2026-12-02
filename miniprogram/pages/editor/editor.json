@@ -1,3 +1,6 @@
 {
-  "navigationBarTitleText": "图片编辑"
+  "navigationBarTitleText": "图片编辑",
+  "navigationBarBackgroundColor": "#121211",
+  "navigationBarTextStyle": "white",
+  "backgroundColor": "#121211"
 }

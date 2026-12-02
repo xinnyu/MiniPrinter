@@ -1,22 +1,70 @@
 <view class="page connect-page">
-  <view class="header">
+  <view class="header hardware-card">
+    <view class="header-meta">
+      <text class="meta-badge">BLE · 58MM THERMAL</text>
+      <text class="meta-chip tabular-nums">{{deviceType}}</text>
+    </view>
     <text class="title">MINI 打印机</text>
-    <image class="printer-logo" src="/assets/images/printer.png" mode="aspectFit" />
+    <view class="printer-stage">
+      <image class="printer-logo" src="/assets/images/printer.png" mode="aspectFit" />
+    </view>
     <text class="subtitle">小智&阿奇联合教学</text>
   </view>
 
-  <scroll-view class="device-list" scroll-y>
-    <button
-      wx:for="{{devices}}"
-      wx:key="deviceId"
-      class="device-row"
-      bindtap="connectDevice"
-      data-index="{{index}}"
-    >
-      <text class="device-name">{{item.name || '未知设备'}}</text>
-      <text class="device-distance">{{item.distanceText}}</text>
-    </button>
-  </scroll-view>
+  <view wx:if="{{errorMessage}}" class="alert-banner">
+    <text class="alert-led"></text>
+    <text class="alert-text">{{errorMessage}}</text>
+  </view>
+
+  <view class="list-section">
+    <view class="list-header">
+      <view class="list-title-group">
+        <text class="scan-led {{isDiscovering ? 'scanning' : ''}}"></text>
+        <text class="list-title">附近蓝牙设备</text>
+      </view>
+      <text class="list-count tabular-nums">{{devices.length}} 台</text>
+    </view>
+
+    <scroll-view class="device-list" scroll-y>
+      <view wx:if="{{devices.length === 0}}" class="empty-state">
+        <view class="empty-radar {{isDiscovering ? 'active' : ''}}">
+          <text class="radar-ring ring-outer"></text>
+          <text class="radar-ring ring-inner"></text>
+          <text class="radar-core"></text>
+        </view>
+        <text class="empty-title">{{isDiscovering ? '正在搜索附近打印机…' : '暂未发现蓝牙设备'}}</text>
+        <text class="empty-hint">请确认 {{targetDeviceName}} 已开机、电量充足，并保持在手机 2 米内</text>
+      </view>
+
+      <view wx:else class="device-list-inner">
+        <button
+          wx:for="{{devices}}"
+          wx:key="deviceId"
+          class="device-row {{item.isTarget ? 'is-target' : ''}} {{connectingDeviceId === item.deviceId ? 'is-connecting' : ''}}"
+          bindtap="connectDevice"
+          data-index="{{index}}"
+        >
+          <view class="device-main">
+            <view class="device-name-line">
+              <text class="device-led {{item.isTarget ? 'target' : ''}}"></text>
+              <text class="device-name">{{item.name || '未知设备'}}</text>
+              <text wx:if="{{item.isTarget}}" class="device-tag">推荐</text>
+            </view>
+            <text class="device-sub">{{item.isTarget ? '点按建立热敏打印通道' : '非目标打印机设备'}}</text>
+          </view>
+          <view class="device-metrics">
+            <view class="signal-bars level-{{item.signalLevel}}">
+              <text class="signal-bar bar-1"></text>
+              <text class="signal-bar bar-2"></text>
+              <text class="signal-bar bar-3"></text>
+              <text class="signal-bar bar-4"></text>
+            </view>
+            <text class="device-distance tabular-nums">{{item.distanceText}}</text>
+          </view>
+        </button>
+      </view>
+    </scroll-view>
+  </view>
 
   <view class="footer">
     <button class="chip-picker" bindtap="showDeviceTypeMenu">
@@ -28,8 +76,9 @@
         <text class="gear-tooth tooth-left"></text>
       </text>
       <text class="chip-picker-text">芯片类型: {{deviceType}}</text>
+      <text class="chip-picker-chevron"></text>
     </button>
-    <button class="primary-button search-button {{searchButtonPulseClass}}" disabled="{{searchButtonDisabled}}" bindtap="searchDevices">
+    <button class="primary-button search-button tabular-nums {{searchButtonPulseClass}}" disabled="{{searchButtonDisabled}}" bindtap="searchDevices">
       {{searchButtonText}}
     </button>
   </view>

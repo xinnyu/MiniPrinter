@@ -5,7 +5,6 @@ const JSON_FILES = [
   'app.json',
   'sitemap.json',
   'project.config.json',
-  'project.private.config.json',
   'package.json',
   'miniprogram/app.json',
   'miniprogram/sitemap.json',
@@ -14,10 +13,18 @@ const JSON_FILES = [
   'miniprogram/pages/editor/editor.json',
 ];
 
+const OPTIONAL_JSON_FILES = [
+  'project.private.config.json',
+  'miniprogram/project.private.config.json',
+];
+
 function checkJson(options = {}) {
   const rootDir = options.rootDir || process.cwd();
   const parsed = [];
-  for (const file of JSON_FILES) {
+  const candidates = JSON_FILES.concat(
+    OPTIONAL_JSON_FILES.filter((file) => fs.existsSync(path.join(rootDir, file)))
+  );
+  for (const file of candidates) {
     const filePath = path.join(rootDir, file);
     try {
       JSON.parse(fs.readFileSync(filePath, 'utf8'));

@@ -81,8 +81,8 @@
       </button>
     </scroll-view>
     <view class="adjust-slider-row">
-      <slider class="adjust-slider" min="-100" max="100" step="1" value="{{adjustValue}}" bindchanging="changeAdjustValue" bindchange="changeAdjustValue" />
-      <text class="adjust-value">{{adjustValue}}</text>
+      <slider class="adjust-slider" min="-100" max="100" step="1" value="{{adjustValue}}" activeColor="#ea580c" backgroundColor="#353532" block-size="20" block-color="#fcfbf8" bindchanging="changeAdjustValue" bindchange="changeAdjustValue" />
+      <text class="adjust-value tabular-nums">{{adjustValue}}</text>
     </view>
   </view>
 
@@ -147,7 +147,7 @@
     </view>
     <view class="text-panel-row">
       <button class="filter-option" bindtap="editSelectedTextContent">内容</button>
-      <button class="filter-option" bindtap="showFontPanel">{{textFontFamily}}</button>
+      <button class="filter-option" data-mode="edit" bindtap="showFontPanel">{{textFontFamily}}</button>
       <button class="filter-option {{textStyle === 'bg' ? 'selected' : ''}}" bindtap="toggleTextStyle">背景</button>
     </view>
   </view>
@@ -179,8 +179,8 @@
     </view>
     <view class="font-panel-row">
       <text class="panel-label">字号</text>
-      <slider class="font-slider" min="{{textFontSizeMin}}" max="{{textFontSizeMax}}" step="1" value="{{textFontSize}}" bindchanging="changeTextFontSize" bindchange="changeTextFontSize" />
-      <text class="font-value">{{textFontSize}}</text>
+      <slider class="font-slider" min="{{textFontSizeMin}}" max="{{textFontSizeMax}}" step="1" value="{{textFontSize}}" activeColor="#ea580c" backgroundColor="#353532" block-size="20" block-color="#fcfbf8" bindchanging="changeTextFontSize" bindchange="changeTextFontSize" />
+      <text class="font-value tabular-nums">{{textFontSize}}</text>
     </view>
     <scroll-view class="font-panel-body" scroll-y>
       <button

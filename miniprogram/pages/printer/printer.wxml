@@ -1,49 +1,81 @@
 <view class="page printer-page">
   <view class="status-bar">
-    <view
-      wx:for="{{statusItems}}"
-      wx:key="key"
-      class="status-item {{item.status}}"
-      data-key="{{item.key}}"
-      bindtap="handleStatusTap"
-    >
-      <text>{{item.label}}</text>
-      <text class="status-icon">
-        <text class="status-mark"></text>
-        <text class="status-dot"></text>
-        <text class="status-cross"></text>
-      </text>
+    <view class="status-group">
+      <view
+        wx:for="{{statusItems}}"
+        wx:key="key"
+        class="status-item {{item.status}} {{item.key === 'connectionStatus' && item.status === 'error' ? 'clickable' : ''}}"
+        data-key="{{item.key}}"
+        bindtap="handleStatusTap"
+      >
+        <text class="status-label">{{item.label}}</text>
+        <text class="status-icon">
+          <text class="status-mark"></text>
+          <text class="status-dot"></text>
+          <text class="status-cross"></text>
+        </text>
+      </view>
     </view>
-    <view class="metric">
-      <text class="metric-icon battery-icon"><text class="battery-fill"></text><text class="battery-cap"></text></text>
-      {{info.battery}}%
-    </view>
-    <view class="metric">
-      <text class="metric-icon temperature-icon"><text class="temperature-bulb"></text></text>
-      {{info.temperature}}°C
+    <view class="metrics-group">
+      <view class="metric tabular-nums">
+        <text class="metric-icon battery-icon"><text class="battery-fill"></text><text class="battery-cap"></text></text>
+        <text>{{info.battery}}%</text>
+      </view>
+      <view class="metric tabular-nums">
+        <text class="metric-icon temperature-icon"><text class="temperature-bulb"></text></text>
+        <text>{{info.temperature}}°C</text>
+      </view>
     </view>
   </view>
 
   <view class="image-stage">
-    <movable-area wx:if="{{displayImagePath}}" class="zoom-area">
-      <movable-view
-        class="zoom-view"
-        direction="all"
-        inertia
-        scale
-        scale-min="1"
-        scale-max="5"
-        scale-value="{{imageScale}}"
-        bindtap="openEditor"
-      >
-        <image
-          class="selected-image"
-          src="{{displayImagePath}}"
-          mode="aspectFit"
-        />
-      </movable-view>
-    </movable-area>
-    <text wx:else class="placeholder">请选择或拍摄一张图片</text>
+    <view class="printer-slot">
+      <view class="printer-slot-lip"></view>
+    </view>
+
+    <view class="paper-sheet {{isPreview ? 'is-thermal' : ''}} {{displayImagePath ? 'has-image' : 'is-empty'}}">
+      <view class="paper-header">
+        <text class="paper-mode-tag">{{isPreview ? '热敏点阵预览' : (displayImagePath ? '原图编辑态' : '58MM 热敏纸')}}</text>
+        <text class="paper-spec tabular-nums">{{previewDimensionsText || (displayImagePath ? '轻点画面编辑' : '384 PX')}}</text>
+      </view>
+
+      <view class="paper-body">
+        <movable-area wx:if="{{displayImagePath}}" class="zoom-area">
+          <movable-view
+            class="zoom-view"
+            direction="all"
+            inertia
+            scale
+            scale-min="1"
+            scale-max="5"
+            scale-value="{{imageScale}}"
+            bindtap="openEditor"
+          >
+            <image
+              class="selected-image"
+              src="{{displayImagePath}}"
+              mode="aspectFit"
+            />
+          </movable-view>
+        </movable-area>
+        <view wx:else class="empty-paper">
+          <text class="placeholder">请选择或拍摄一张图片</text>
+          <text class="placeholder-sub">点按右下角按钮导入相册、拍照或新建空白画布</text>
+        </view>
+      </view>
+    </view>
+
+    <view wx:if="{{isPrinting}}" class="print-progress-dock">
+      <view class="progress-info">
+        <text class="progress-title">正在下发打印数据</text>
+        <text class="progress-nums tabular-nums">{{printProgress.percent}}% · {{printProgress.sentRows}}/{{printProgress.totalRows}}</text>
+      </view>
+      <view class="progress-track">
+        <view class="progress-fill" style="width: {{printProgress.percent}}%;"></view>
+      </view>
+      <button class="cancel-print-btn" bindtap="cancelPrint">取消</button>
+    </view>
+
     <button class="add-button" bindtap="showImageActions">
       <text class="add-button-icon photo-stack-icon">
         <text class="photo-back"></text>
@@ -58,7 +90,7 @@
   <view class="toolbar">
     <view class="toolbar-top">
       <view class="text-mode-toggle" bindtap="toggleTextMode">
-        <text>文本模式</text>
+        <text class="text-mode-label">文本模式</text>
         <text class="text-mode-icon {{isTextMode ? 'checked' : ''}}">
           <text class="text-mode-check"></text>
         </text>
@@ -70,10 +102,18 @@
         max="240"
         step="1"
         value="{{threshold}}"
+        activeColor="#ea580c"
+        backgroundColor="#dedbd3"
+        block-size="20"
+        block-color="#141413"
         bindchanging="changeThresholdChanging"
         bindchange="changeThreshold"
       />
-      <text wx:if="{{isPreview}}" class="threshold-value">{{threshold}}</text>
+      <text wx:if="{{isPreview}}" class="threshold-value tabular-nums">{{threshold}}</text>
+      <view wx:else class="toolbar-hint-pill" bindtap="openConnectPage">
+        <text class="hint-chip tabular-nums">{{deviceType}}</text>
+        <text class="hint-switch">切换设备</text>
+      </view>
     </view>
 
     <view class="toolbar-bottom">
@@ -86,7 +126,7 @@
         </text>
       </button>
       <button class="tool-pill" bindtap="showDensityMenu">
-        <text>密度</text>
+        <text>密度·{{printDensity}}</text>
         <text class="tool-pill-icon slider-icon">
           <text class="slider-line line-one"><text class="slider-knob"></text></text>
           <text class="slider-line line-two"><text class="slider-knob"></text></text>
@@ -94,10 +134,10 @@
         </text>
       </button>
       <view class="toolbar-spacer"></view>
-      <button class="icon-button {{previewButtonClass}}" bindtap="handlePreview">
+      <button class="icon-button preview-btn {{previewButtonClass}}" bindtap="handlePreview">
         <text class="toolbar-icon preview-icon"><text class="preview-pupil"></text></text>
       </button>
-      <button class="icon-button" bindtap="handlePrint">
+      <button class="icon-button print-btn {{isPrinting ? 'printing' : ''}}" bindtap="handlePrint">
         <text class="toolbar-icon print-icon"><text class="print-top"></text><text class="print-paper"></text></text>
       </button>
     </view>

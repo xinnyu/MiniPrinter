@@ -6,9 +6,9 @@
   ],
   "window": {
     "navigationBarTitleText": "迷你打印机",
-    "navigationBarBackgroundColor": "#ffffff",
+    "navigationBarBackgroundColor": "#f2f1ed",
     "navigationBarTextStyle": "black",
-    "backgroundColor": "#f6f7fb"
+    "backgroundColor": "#f2f1ed"
   },
   "permission": {
     "scope.bluetooth": {

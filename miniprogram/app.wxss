@@ -1,52 +1,90 @@
 page {
   min-height: 100%;
-  background: #f6f7fb;
-  color: #202124;
-  font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  background: #f2f1ed;
+  color: #141413;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", "PingFang SC", Arial, sans-serif;
   font-size: 28rpx;
+  -webkit-font-smoothing: antialiased;
 }
 
 button {
   font: inherit;
+  margin: 0;
+  padding: 0;
+  line-height: 1.2;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  color: inherit;
+  box-sizing: border-box;
+}
+
+button::after {
+  border: 0;
 }
 
 .page {
   min-height: 100vh;
   box-sizing: border-box;
-  padding: 28rpx;
+  padding: 24rpx 28rpx;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 .icon-button {
-  width: 88rpx;
-  height: 88rpx;
-  border-radius: 16rpx;
+  width: 84rpx;
+  height: 84rpx;
+  border-radius: 18rpx;
   padding: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #eef1f6;
-  color: #1f2937;
+  background: #eceae4;
+  border: 2rpx solid rgba(20, 20, 19, 0.08);
+  color: #141413;
+  transition: transform 0.14s ease, background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.icon-button:active {
+  transform: scale(0.95);
 }
 
 .primary-button {
   border-radius: 999rpx;
-  background: linear-gradient(90deg, #7c3aed, #2563eb);
-  color: #ffffff;
-  padding: 22rpx 40rpx;
+  background: #141413;
+  color: #fcfbf8;
+  padding: 24rpx 44rpx;
+  font-weight: 600;
+  letter-spacing: 1rpx;
   line-height: 1.2;
-  box-shadow: 0 12rpx 26rpx rgba(37, 99, 235, 0.22);
+  box-shadow: 0 12rpx 28rpx rgba(20, 20, 19, 0.16);
+  transition: transform 0.14s ease, opacity 0.16s ease, background-color 0.16s ease;
+}
+
+.primary-button:active {
+  transform: scale(0.97);
+}
+
+.primary-button[disabled] {
+  background: #c8c5bc;
+  color: #6b6a65;
+  box-shadow: none;
 }
 
 .muted-button {
   border-radius: 16rpx;
-  background: #eef1f6;
-  color: #1f2937;
+  background: #eceae4;
+  border: 2rpx solid rgba(20, 20, 19, 0.08);
+  color: #141413;
   padding: 18rpx 24rpx;
   line-height: 1.2;
 }
 
 .sheet {
   background: #ffffff;
-  border-radius: 16rpx;
-  box-shadow: 0 12rpx 34rpx rgba(15, 23, 42, 0.08);
+  border-radius: 24rpx;
+  border: 2rpx solid rgba(20, 20, 19, 0.07);
+  box-shadow: 0 10rpx 28rpx rgba(20, 20, 19, 0.05);
 }

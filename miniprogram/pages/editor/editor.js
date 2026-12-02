@@ -708,7 +708,12 @@ Page({
     this.editTextLayer(this.data.selectedLayerIndex);
   },
 
-  showFontPanel() {
+  showFontPanel(event) {
+    const mode = event && event.currentTarget && event.currentTarget.dataset && event.currentTarget.dataset.mode;
+    if (mode === 'edit' && this.hasSelectedTextLayer()) {
+      this.openSelectedTextFontPanel();
+      return;
+    }
     this.fontPanelMode = 'create';
     this.setData({
       showFontPanel: true,
